@@ -11,15 +11,18 @@ We looked for an existing Windows or UEFI port for this chip (SM4450) and didn't
 | Boot our own UEFI from RAM | Works |
 | Display, volume keys, boot menu | Works |
 | USB hub, keyboard | Works, starts automatically (test14) |
-| USB drive in UEFI | Not checked separately; 6 USB devices are detected with the hub in |
+| USB drive in UEFI | Works: Windows' boot program was loaded from it |
 | ACPI tables | Included and the UEFI boots with them; no operating system has used them yet |
 | USB surviving the handover to Windows | Patched, unproven |
-| Windows Setup / Windows PE | Not tried yet |
+| Windows boot program (`bootaa64.efi`) | Starts from the USB stick, then crashed on a memory map mistake (test14). Fixed in test15, not booted yet |
+| Windows Setup / Windows PE | Not reached yet |
 | Internal storage (eMMC) in Windows | Deliberately hidden for now |
 | Touch, Wi-Fi, GPU, sound, modem | Not started |
 
-Current image: `Mu-cav-test14-acpi-debug.img`
-SHA-256: `1ed3559ba3901e5169c811c1ebd7df0024f1b7ddf6a9ac7a20350370c932c075`
+Current image: `Mu-cav-test15-acpi-debug.img` (not booted yet)
+SHA-256: `e5048cdd166488973e5c826b080cf7af046b9c42f649e5a19ae59b78fa9201fc`
+
+Last image known to reach the boot menu: `Mu-cav-test14-acpi-debug.img`
 
 ## Safety rules
 
@@ -85,7 +88,7 @@ DEBUG builds print their log on the phone's screen. Release builds print nothing
 To boot it, with the phone in fastboot:
 
 ```sh
-fastboot boot Mu-cav-test14-acpi-debug.img
+fastboot boot Mu-cav-test15-acpi-debug.img
 ```
 
 On Windows, fastboot only sees the phone with the WinUSB driver plus `DeviceInterfaceGUIDs` = `{F72FE0D4-CBCB-407d-8814-9ED673D0DD6B}` in the device's registry parameters.
@@ -161,6 +164,26 @@ Kept so nobody repeats them:
 - `DSDT_eMMC`: adds internal storage. Only for later, and only with the backup safe.
 - `APIC_UniCore`: only one core enabled, for debugging early Windows hangs.
 
+## Crash 3: the memory map
+
+On the first Windows attempt (2026-12-25), choosing the `UEFI: SanDisk` entry started Microsoft's boot program. It asked our UEFI for 512 KB, was given `0x80000000`-`0x8007FFFF`, and the first access failed with "Synchronous external abort".
+
+That memory belongs to the hypervisor. The phone's own `uefiplat.cfg` says so (`UnusableDDRMemoryStartAddr = 0x80000000`, size `0x600000`), but not in its memory map section, so our copy missed it. Anything missing from our map is treated as free RAM.
+
+Now reserved in `MemoryMapLib.c`:
+
+| Start | Size | What |
+|---|---|---|
+| `0x80000000` | `0x600000` | Hypervisor |
+| `0x80640000` | `0x1C0000` | Boot firmware RAM dump |
+| `0x808E4000` | `0x1C000` | UEFI log, chip info |
+| `0xA6000000` | `0xF00000` | Debug dump, boot firmware (was marked free) |
+| `0xE9480000` | `0xB80000` | Start of the trusted apps area |
+
+All 34 fixed `reserved-memory` regions in the device tree are now covered. About 2.1 GB is left for Windows.
+
+**How it was traced:** the return addresses in the on-screen stack dump matched `AllocatePages` in the UEFI core, and the allocated range was in the dump.
+
 ## Test history
 
 | Test | Result |
@@ -177,16 +200,18 @@ Kept so nobody repeats them:
 | 11 | 3.05 V supply was already on |
 | 12 | Compared with Android: found the port role and 5 V differences |
 | 13 | **USB works:** 6 devices, keyboard Enter works |
-| 14 | **Automatic USB start, ACPI on,** arrow keys work |
+| 14 | **Automatic USB start, ACPI on,** arrow keys work. Windows' boot program starts, then crash 3 |
+| 15 | Memory map fixed. Not booted yet |
 
 What finally cracked it was recording the chip's registers in Android while the hub worked, then printing only the differences from our UEFI.
 
 ## Next steps
 
-1. Make a Windows 11 Arm64 USB stick: a small FAT32 boot partition plus a second partition for the large install file.
-2. Charge the phone to about 80%.
-3. Try to start Windows Setup from the stick with test14. Expect crashes or hangs at first.
-4. Only after that works: consider internal storage and a full install.
+1. Boot test15 and start Windows Setup from the USB stick. Expect more crashes or hangs.
+2. Fix whatever stops it next.
+3. Only after Setup works: consider internal storage and a full install.
+
+The stick has an 8 GB FAT32 partition with the boot files and an NTFS partition with `sources\install.wim`. Every file was checked against the ISO.
 
 ## Files kept outside this repo
 
