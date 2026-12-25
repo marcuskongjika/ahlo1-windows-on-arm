@@ -12,17 +12,17 @@ We looked for an existing Windows or UEFI port for this chip (SM4450) and didn't
 | Display, volume keys, boot menu | Works |
 | USB hub, keyboard | Works, starts automatically (test14) |
 | USB drive in UEFI | Works: Windows' boot program was loaded from it |
-| ACPI tables | Included and the UEFI boots with them; no operating system has used them yet |
+| ACPI tables | Included. Windows Setup has booted with them |
 | USB surviving the handover to Windows | Patched, unproven |
-| Windows boot program (`bootaa64.efi`) | Starts from the USB stick, then crashed on a memory map mistake (test14). Fixed in test15, not booted yet |
-| Windows Setup / Windows PE | Not reached yet |
+| Windows boot program (`bootaa64.efi`) | Works, and hands over to Windows (test16) |
+| Windows Setup / Windows PE | **Booted once (test16)**. Later tries ended in Qualcomm crashdump mode |
 | Internal storage (eMMC) in Windows | Deliberately hidden for now |
 | Touch, Wi-Fi, GPU, sound, modem | Not started |
 
-Current image: `Mu-cav-test15-acpi-debug.img` (not booted yet)
-SHA-256: `e5048cdd166488973e5c826b080cf7af046b9c42f649e5a19ae59b78fa9201fc`
+Current image: `Mu-cav-test17-acpi-debug.img` (not booted yet)
+SHA-256: `6c890c0f2a7da29a6162382ef4fae0f479a640490dbd6b6361500ece319c7eff`
 
-Last image known to reach the boot menu: `Mu-cav-test14-acpi-debug.img`
+Last image known to reach the boot menu, and Windows Setup once: `Mu-cav-test16-acpi-debug.img`
 
 ## Safety rules
 
@@ -88,7 +88,7 @@ DEBUG builds print their log on the phone's screen. Release builds print nothing
 To boot it, with the phone in fastboot:
 
 ```sh
-fastboot boot Mu-cav-test15-acpi-debug.img
+fastboot boot Mu-cav-test17-acpi-debug.img
 ```
 
 On Windows, fastboot only sees the phone with the WinUSB driver plus `DeviceInterfaceGUIDs` = `{F72FE0D4-CBCB-407d-8814-9ED673D0DD6B}` in the device's registry parameters.
@@ -184,6 +184,19 @@ All 34 fixed `reserved-memory` regions in the device tree are now covered. About
 
 **How it was traced:** the return addresses in the on-screen stack dump matched `AllocatePages` in the UEFI core, and the allocated range was in the dump.
 
+## Open problem: random crashdumps while Windows starts
+
+test16 reached Windows Setup once. Later tries with the same image and stick showed the yellow and green squares, the spinner, a black screen, then Qualcomm crashdump mode.
+
+- **Not a corrupt stick:** 962 boot files checked, 961 match the ISO. The other one is the boot settings file, changed on purpose (`sos on`, `nocrashautoreboot on`).
+- **Keyboard:** plugged in during the first crash. Not known for the later ones. It has never been confirmed working inside Setup.
+- **No crash reason recorded:** Android's boot reason only says `bootloader`.
+- **Lead, not proven:** Android's RAM list ends at `0x87C700000`. Our UEFI takes its RAM sizes from the phone's firmware instead, and the two were never compared. Extra RAM there could be protected memory.
+
+test17 compares the two on screen before the menu ("RAM CHECK") and reserves any free memory outside Android's list.
+
+Progress squares (test16 and later): white = boot option started, yellow = Windows asked to take over, green = takeover done, red = refused.
+
 ## Test history
 
 | Test | Result |
@@ -201,14 +214,16 @@ All 34 fixed `reserved-memory` regions in the device tree are now covered. About
 | 12 | Compared with Android: found the port role and 5 V differences |
 | 13 | **USB works:** 6 devices, keyboard Enter works |
 | 14 | **Automatic USB start, ACPI on,** arrow keys work. Windows' boot program starts, then crash 3 |
-| 15 | Memory map fixed. Not booted yet |
+| 15 | Memory map fixed, crash 3 gone. Plain blue screen, then black |
+| 16 | Progress squares added. **Windows 11 Setup booted once**, later tries ended in crashdump mode |
+| 17 | On-screen RAM check. Not booted yet |
 
 What finally cracked it was recording the chip's registers in Android while the hub worked, then printing only the differences from our UEFI.
 
 ## Next steps
 
-1. Boot test15 and start Windows Setup from the USB stick. Expect more crashes or hangs.
-2. Fix whatever stops it next.
+1. Boot test17 with only the SanDisk in the hub, and photograph the RAM CHECK lines.
+2. If there are 0 bad areas, look at the CPU cores (`APIC_UniCore`) and USB next.
 3. Only after Setup works: consider internal storage and a full install.
 
 The stick has an 8 GB FAT32 partition with the boot files and an NTFS partition with `sources\install.wim`. Every file was checked against the ISO.
