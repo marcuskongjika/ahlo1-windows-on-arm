@@ -1,0 +1,831 @@
+diff --git a/Silicon/Silicium/SiliciumPkg/Library/BootManagerLib/BootManager.c b/Silicon/Silicium/SiliciumPkg/Library/BootManagerLib/BootManager.c
+index 077ebd9..3519f79 100644
+--- a/Silicon/Silicium/SiliciumPkg/Library/BootManagerLib/BootManager.c
++++ b/Silicon/Silicium/SiliciumPkg/Library/BootManagerLib/BootManager.c
+@@ -18,6 +18,15 @@
+ #include <Library/BootGraphicsLib.h>
+ #include <Library/BootGraphics.h>
+ #include <Library/PrintLib.h>
++#include <Library/BaseMemoryLib.h>
++#include <Library/UefiLib.h>
++#include <Library/DxeServicesTableLib.h>
++#include <Library/IoLib.h>
++#include <Library/UefiBootManagerLib.h>
++#include <Protocol/UsbIo.h>
++#include <Protocol/Usb2HostController.h>
++#include <Protocol/BlockIo.h>
++#include <Protocol/SimpleFileSystem.h>
+ 
+ #include <Configuration/BootDevices.h>
+ 
+@@ -34,6 +43,757 @@ STATIC UINTN YPos = 0;
+ //
+ STATIC CONST CHAR8 *ComboMessage = "[Volume Up] Boot Manager";
+ 
++//
++// Ahlo 1: UsbConfigDxe always starts USB in peripheral mode. Its toggle event stores "host" as the
++// override and stops the core; the init event then starts it again using that override.
++//
++STATIC EFI_GUID mUsbToggleModeGuid = { 0x18174cf5, 0x6fba, 0x4098, { 0xbb, 0x6e, 0x36, 0xf0, 0xd0, 0x6a, 0x04, 0x4c } };
++STATIC EFI_GUID mUsbPwrCtrlGuid    = { 0xe07df17e, 0xe79e, 0x4150, { 0x93, 0x78, 0x50, 0x62, 0x3a, 0x14, 0x99, 0x4a } };
++
++STATIC EFI_GUID mQcomUsbConfigGuid = { 0xe722b03f, 0xb250, 0x42ce, { 0x8e, 0xbd, 0x5b, 0xd5, 0x18, 0x12, 0xd0, 0x37 } };
++
++#define AHLO_USB_BASE 0x0A600000
++
++typedef EFI_STATUS (EFIAPI *USB_PWR_GET_TYPEC_STATUS)(UINT8 Port, VOID *PortStatus);
++
++STATIC UINTN
++AhloCount (IN EFI_GUID *Guid)
++{
++  EFI_HANDLE *Buffer = NULL;
++  UINTN       Count  = 0;
++
++  if (EFI_ERROR (gBS->LocateHandleBuffer (ByProtocol, Guid, NULL, &Count, &Buffer))) {
++    return 0;
++  }
++  FreePool (Buffer);
++  return Count;
++}
++
++// The driver's peripheral and host handles share one interface, so once the mode is host both would
++// be started as hosts and the second start resets the port. Mode is the UINT32 at offset 140.
++STATIC EFI_HANDLE
++AhloFindPeripheralHandle (OUT VOID **Interface)
++{
++  EFI_HANDLE *Buffer = NULL;
++  EFI_HANDLE  Found  = NULL;
++  UINTN       Count  = 0;
++  VOID       *Config;
++
++  if (EFI_ERROR (gBS->LocateHandleBuffer (ByProtocol, &mQcomUsbConfigGuid, NULL, &Count, &Buffer))) {
++    return NULL;
++  }
++  for (UINTN i = 0; i < Count; i++) {
++    if (!EFI_ERROR (gBS->HandleProtocol (Buffer[i], &mQcomUsbConfigGuid, &Config)) && *(UINT32 *)((UINT8 *)Config + 140) == 4) {
++      Found      = Buffer[i];
++      *Interface = Config;
++    }
++  }
++  FreePool (Buffer);
++  return Found;
++}
++
++STATIC BOOLEAN
++AhloWaitVolumeDown (IN UINTN Seconds)
++{
++  EFI_INPUT_KEY Key;
++
++  for (UINTN i = 0; i < Seconds * 20 + 1; i++) {
++    while (!EFI_ERROR (gST->ConIn->ReadKeyStroke (gST->ConIn, &Key))) {
++      if (Key.ScanCode == SCAN_DOWN) {
++        return TRUE;
++      }
++    }
++    if (Seconds != 0) {
++      gBS->Stall (50000);
++    }
++  }
++  return FALSE;
++}
++
++typedef struct {
++  UINT32 TypeC[5];
++  UINT32 Vbus;
++  UINT32 Source;
++  UINT32 Port[2];
++  UINT32 Devices;
++} AHLO_USB_SAMPLE;
++
++STATIC AHLO_USB_SAMPLE mLast;
++STATIC UINTN           mTimeMs = 0;
++STATIC UINTN           mLines  = 0;
++
++#define AHLO_LOG_LINES 60
++#define AHLO_LOG_WIDTH 110
++STATIC CHAR16          mLog[AHLO_LOG_LINES][AHLO_LOG_WIDTH];
++
++// Print one line whenever anything about the port changes. Every call here only reads state.
++STATIC VOID
++AhloSample (IN CONST CHAR16 *Step, IN BOOLEAN Force)
++{
++  AHLO_USB_SAMPLE   Now;
++  UINT32            Raw[16];
++  VOID            **Pwr = NULL;
++  UINTN             Op;
++
++  ZeroMem (&Now, sizeof (Now));
++  ZeroMem (Raw, sizeof (Raw));
++  if (!EFI_ERROR (gBS->LocateProtocol (&mUsbPwrCtrlGuid, NULL, (VOID **)&Pwr))) {
++    ((USB_PWR_GET_TYPEC_STATUS)Pwr[6]) (0, Raw);
++    CopyMem (Now.TypeC, Raw, sizeof (Now.TypeC));
++    ZeroMem (Raw, sizeof (Raw));
++    ((USB_PWR_GET_TYPEC_STATUS)Pwr[2]) (0, Raw);
++    Now.Vbus = Raw[0] & 0xFF;
++    ZeroMem (Raw, sizeof (Raw));
++    ((USB_PWR_GET_TYPEC_STATUS)Pwr[3]) (0, Raw);
++    Now.Source = Raw[0] & 0xFF;
++  }
++  if (AhloCount (&gEfiUsb2HcProtocolGuid) != 0) {
++    Op          = AHLO_USB_BASE + (MmioRead32 (AHLO_USB_BASE) & 0xFF);
++    Now.Port[0] = MmioRead32 (Op + 0x400);
++    Now.Port[1] = MmioRead32 (Op + 0x410);
++  }
++  Now.Devices = (UINT32)AhloCount (&gEfiUsbIoProtocolGuid);
++
++  if (!Force && CompareMem (&Now, &mLast, sizeof (Now)) == 0) {
++    return;
++  }
++  CopyMem (&mLast, &Now, sizeof (Now));
++  if (mLines >= AHLO_LOG_LINES) {
++    return;
++  }
++  UnicodeSPrint (mLog[mLines], sizeof (mLog[0]), L"%6d %-7s C[%x %x %x %x %x] V%x S%x P %05x %05x%s dev %d\n", mTimeMs, Step, Now.TypeC[0], Now.TypeC[1], Now.TypeC[2], Now.TypeC[3], Now.TypeC[4], Now.Vbus, Now.Source, Now.Port[0], Now.Port[1], ((Now.Port[0] | Now.Port[1]) & 1) ? L" CONNECTED" : L"", Now.Devices);
++  Print (L"%s", mLog[mLines]);
++  mLines++;
++}
++
++STATIC VOID
++AhloLogPmi (IN CONST CHAR16 *Step);
++
++STATIC BOOLEAN
++AhloWatch (IN CONST CHAR16 *Step, IN UINTN Ms, IN BOOLEAN Keys)
++{
++  EFI_INPUT_KEY Key;
++
++  for (UINTN i = 0; i < Ms / 100; i++) {
++    AhloSample (Step, i == 0);
++    while (Keys && !EFI_ERROR (gST->ConIn->ReadKeyStroke (gST->ConIn, &Key))) {
++      // Ignore the tail of the first press
++      if (Key.ScanCode == SCAN_DOWN && i > 50) {
++        return TRUE;
++      }
++      if (Key.ScanCode == SCAN_UP) {
++        AhloLogPmi (L"now");
++      }
++    }
++    gBS->Stall (100000);
++    mTimeMs += 100;
++    if (i % 10 == 9) {
++      Print (L"  tick %d s   \r", mTimeMs / 1000);
++    }
++  }
++  return FALSE;
++}
++
++#define AHLO_LOG(...)                                                \
++  if (mLines < AHLO_LOG_LINES) {                                     \
++    UnicodeSPrint (mLog[mLines], sizeof (mLog[0]), __VA_ARGS__);     \
++    Print (L"%s", mLog[mLines]);                                     \
++    mLines++;                                                        \
++  }
++
++//
++// Ahlo 1: PMI632 charger / Type-C registers through SPMI
++//
++STATIC EFI_GUID mAhloSpmiGuid = { 0xfa5f306b, 0xf47d, 0x4ac4, { 0xa4, 0x7d, 0x88, 0x2f, 0x82, 0x04, 0xec, 0x30 } };
++
++typedef UINT32 (EFIAPI *AHLO_SPMI_READ)(VOID *This, UINT32 Bus, UINT32 Slave, UINT32 Priority, UINT32 Address, UINT8 *Data, UINT32 Length, UINT32 *Done);
++
++STATIC UINT32
++AhloPmiRead (IN UINT32 Address, OUT UINT8 *Value)
++{
++  VOID **Spmi = NULL;
++
++  *Value = 0;
++  if (EFI_ERROR (gBS->LocateProtocol (&mAhloSpmiGuid, NULL, (VOID **)&Spmi))) {
++    return 0xFF;
++  }
++  return ((AHLO_SPMI_READ)Spmi[1]) (Spmi, 0, 2, 1, Address, Value, 1, NULL);
++}
++
++// 1140 = 5V output on (bit 0), 1508/1509/150b = Type-C source state
++STATIC VOID
++AhloLogPmi (IN CONST CHAR16 *Step)
++{
++  STATIC CONST UINT16 Key[] = { 0x1140, 0x110B, 0x110D, 0x110E, 0x1310, 0x1340, 0x1506, 0x1508, 0x1509, 0x150A, 0x150B, 0x1544 };
++  CHAR16              Text[AHLO_LOG_WIDTH];
++  UINTN               Used  = 0;
++  UINT32              Error = 0;
++  UINT8               Value;
++
++  Text[0] = 0;
++  for (UINTN i = 0; i < ARRAY_SIZE (Key); i++) {
++    Error |= AhloPmiRead (Key[i], &Value);
++    Used  += UnicodeSPrint (Text + Used, sizeof (Text) - Used * sizeof (CHAR16), L" %x:%02x", Key[i], Value);
++  }
++  AHLO_LOG (L"PMI %s%s r%x\n", Step, Text, Error);
++}
++
++//
++// Ahlo 1: boot firmware leaves the PMI632 Type-C port sink only (0x1544 = 02), so a hub is never
++// attached and its 5V stays off. Android uses 0x1544 = 10 and turns 0x1140 bit 0 on.
++//
++typedef UINT32 (EFIAPI *AHLO_SPMI_WRITE)(VOID *This, UINT32 Bus, UINT32 Slave, UINT32 Priority, UINT32 Address, UINT8 *Data, UINT32 Length);
++
++#define AHLO_ARB_CORE 0x0C400000
++#define AHLO_ARB_CNFG 0x0C42D000
++
++STATIC BOOLEAN mOtgOn = FALSE;
++
++// Bit mask of the processors that own a peripheral (PMIC arbiter v7). Bit 0 = us. Read only.
++STATIC UINT32
++AhloPmicOwners (IN UINT32 Slave, IN UINT32 Periph)
++{
++  UINT32 Owners = 0;
++  UINT32 Count;
++
++  if ((MmioRead32 (AHLO_ARB_CORE) >> 28) != 7) {
++    return 0;
++  }
++  Count = MmioRead32 (AHLO_ARB_CORE + 4) & 0x7FF;
++  for (UINT32 i = 0; i < Count; i++) {
++    if (((MmioRead32 (AHLO_ARB_CORE + 0x2000 + 4 * i) >> 8) & 0xFFF) == ((Slave << 8) | Periph)) {
++      Owners |= 1 << (MmioRead32 (AHLO_ARB_CNFG + 4 * i) & 7);
++    }
++  }
++  return Owners;
++}
++
++STATIC UINT32
++AhloPmiWrite (IN UINT32 Address, IN UINT8 Value)
++{
++  VOID **Spmi = NULL;
++
++  if (EFI_ERROR (gBS->LocateProtocol (&mAhloSpmiGuid, NULL, (VOID **)&Spmi))) {
++    return 0xFF;
++  }
++  return ((AHLO_SPMI_WRITE)Spmi[2]) (Spmi, 0, 2, 1, Address, &Value, 1);
++}
++
++// Never keep feeding 5V once the hub is gone, so a PC can't be plugged into a powered port
++STATIC VOID
++EFIAPI
++AhloOtgGuard (IN EFI_EVENT Event, IN VOID *Context)
++{
++  UINT8 Status;
++
++  if (mOtgOn && (AhloPmiRead (0x150B, &Status) != 0 || (Status & BIT0) == 0)) {
++    AhloPmiWrite (0x1140, 0);
++    AhloPmiWrite (0x1544, 0x02);
++    mOtgOn = FALSE;
++  }
++}
++
++STATIC BOOLEAN
++AhloOtgStart (IN UINTN WaitMs)
++{
++  EFI_EVENT Guard;
++  UINT32    Charger = AhloPmicOwners (2, 0x11);
++  UINT32    TypeC   = AhloPmicOwners (2, 0x15);
++  UINT32    Error;
++  UINT8     Plug    = 0;
++  UINT8     Status  = 0;
++  UINTN     Ms;
++
++  // 1:C1 and 1:D5 refused our writes before, so they show whether this check can be trusted
++  if ((Charger & 1) == 0 || (TypeC & 1) == 0) {
++    AHLO_LOG (L"OTG: not ours to write, nothing changed\n");
++    return FALSE;
++  }
++  if (AhloPmiRead (0x1310, &Plug) != 0 || (Plug & BIT4) != 0) {
++    AHLO_LOG (L"OTG: outside power on the port (1310=%x), nothing changed\n", Plug);
++    return FALSE;
++  }
++  if (EFI_ERROR (gBS->CreateEvent (EVT_TIMER | EVT_NOTIFY_SIGNAL, TPL_CALLBACK, AhloOtgGuard, NULL, &Guard)) || EFI_ERROR (gBS->SetTimer (Guard, TimerPeriodic, 2000000))) {
++    AHLO_LOG (L"OTG: no guard timer, nothing changed\n");
++    return FALSE;
++  }
++  Error = AhloPmiWrite (0x1544, 0x10);
++  for (Ms = 0; Ms < WaitMs; Ms += 50) {
++    if (AhloWaitVolumeDown (0)) {
++      break;
++    }
++    gBS->Stall (50000);
++    // Bit 7 = we are the source, bit 0 = attached
++    if (AhloPmiRead (0x150B, &Status) == 0 && (Status & 0x81) == 0x81) {
++      break;
++    }
++  }
++  AHLO_LOG (L"OTG: role write r%x, 150b=%02x after %d ms\n", Error, Status, Ms);
++  if ((Status & 0x81) != 0x81) {
++    Error = AhloPmiWrite (0x1544, 0x02);
++    AHLO_LOG (L"OTG: hub not seen as attached, 5V left off, role restored r%x\n", Error);
++    return FALSE;
++  }
++  Error  = AhloPmiWrite (0x1140, 1);
++  mOtgOn = TRUE;
++  gBS->Stall (300000);
++  AHLO_LOG (L"OTG: 5V ON write r%x\n", Error);
++  return TRUE;
++}
++
++//
++// Ahlo 1: progress squares, drawn straight into the framebuffer while an OS starts.
++// 1 = boot option starting, 2 = OS asked to take over (ExitBootServices), 3 = takeover finished.
++// The thin bar grows with every memory request, so it shows whether the OS loader is still busy.
++//
++STATIC EFI_EXIT_BOOT_SERVICES mRealExitBootServices = NULL;
++STATIC EFI_ALLOCATE_PAGES     mRealAllocatePages    = NULL;
++STATIC UINT32                *mFb                   = NULL;
++STATIC UINT32                 mFbStride             = 0;
++STATIC UINT32                 mFbWidth              = 0;
++STATIC UINT32                 mRequests             = 0;
++
++STATIC VOID
++AhloFill (IN UINT32 X, IN UINT32 Y, IN UINT32 W, IN UINT32 H, IN UINT32 Color)
++{
++  for (UINT32 j = Y; mFb != NULL && j < Y + H; j++) {
++    for (UINT32 i = X; i < X + W && i < mFbWidth; i++) {
++      ((volatile UINT32 *)mFb)[j * mFbStride + i] = Color;
++    }
++  }
++}
++
++STATIC VOID
++AhloSquare (IN UINT32 Number, IN UINT32 Color)
++{
++  AhloFill (60 + (Number - 1) * 160, 200, 120, 120, Color);
++}
++
++STATIC EFI_STATUS
++EFIAPI
++AhloAllocatePages (IN EFI_ALLOCATE_TYPE Type, IN EFI_MEMORY_TYPE MemoryType, IN UINTN Pages, IN OUT EFI_PHYSICAL_ADDRESS *Memory)
++{
++  mRequests++;
++  AhloFill (mRequests % mFbWidth, 350, 1, 16, 0x00FFFFFF);
++  return mRealAllocatePages (Type, MemoryType, Pages, Memory);
++}
++
++// TRUE once the clock registers are known to be mapped
++STATIC BOOLEAN mClockReady = FALSE;
++
++// SMMU context bank that carries the eMMC's memory traffic (0 = not found)
++STATIC UINTN mEmmcBank = 0;
++
++STATIC EFI_STATUS
++EFIAPI
++AhloExitBootServices (IN EFI_HANDLE Image, IN UINTN MapKey)
++{
++  EFI_STATUS Status;
++
++  AhloSquare (2, 0x00FFFF00);
++  Status = mRealExitBootServices (Image, MapKey);
++  // Green = done, red = refused (the OS normally tries again)
++  AhloSquare (3, EFI_ERROR (Status) ? 0x00FF0000 : 0x0000FF00);
++
++  // The OS has no SMMU driver: turn translation off for the eMMC only, so its DMA addresses are used as they are.
++  // Square 4: cyan = off, magenta = the write was ignored
++  if (!EFI_ERROR (Status) && mEmmcBank != 0) {
++    MmioWrite32 (mEmmcBank, MmioRead32 (mEmmcBank) & ~(UINT32)BIT0);
++    MemoryFence ();
++    AhloSquare (4, (MmioRead32 (mEmmcBank) & BIT0) ? 0x00FF00FF : 0x0000FFFF);
++  }
++
++  // SDCC1 source clock: the OS divides from 200 MHz, so halve 384 MHz to 192 MHz (GPLL10 / 2, same as Linux).
++  // Square 5: blue = was 384 and is 192 now, orange = was something else (left alone), red = change refused
++  if (!EFI_ERROR (Status) && mClockReady) {
++    UINT32 Cfg = MmioRead32 (0x1B3014);
++
++    // Stop the card clock while its source and mode change. The OS starts it again itself.
++    MmioWrite16 (0x7C402C, MmioRead16 (0x7C402C) & ~(UINT16)BIT2);
++    MemoryFence ();
++
++    if ((Cfg & 0x371F) == 0x301) {
++      MmioWrite32 (0x1B3014, (Cfg & ~(UINT32)0x1F) | 0x3);
++      MmioWrite32 (0x1B3010, MmioRead32 (0x1B3010) | BIT0);
++      for (UINTN n = 0; n < 100000 && (MmioRead32 (0x1B3010) & BIT0); n++) {
++      }
++      AhloSquare (5, ((MmioRead32 (0x1B3010) & BIT0) || (MmioRead32 (0x1B3014) & 0x1F) != 3) ? 0x00FF0000 : 0x000000FF);
++    } else {
++      AhloSquare (5, 0x00FF8000);
++    }
++    // Leave HS400: vendor register to the value the OS driver uses itself, DLL into reset and power-down
++    // (same as Linux at low speed). Square 6: green = done, red = refused
++    MmioWrite32 (0x7C420C, 0xA0C);
++    MmioWrite32 (0x7C4200, MmioRead32 (0x7C4200) | BIT30);
++    MmioWrite32 (0x7C4200, MmioRead32 (0x7C4200) | BIT29);
++    MemoryFence ();
++    AhloSquare (6, (MmioRead32 (0x7C420C) == 0xA0C && (MmioRead32 (0x7C4200) & (BIT29 | BIT30)) == (BIT29 | BIT30)) ? 0x0000FF00 : 0x00FF0000);
++  }
++  return Status;
++}
++
++//
++// Ahlo 1: storage report. Reads only from the eMMC; the text goes to \\ahlo_log\\uefi.txt on the Windows stick,
++// which is recognised by a file that exists nowhere else.
++//
++STATIC CHAR8 mReport[6000];
++STATIC UINTN mReportLen = 0;
++
++STATIC VOID
++EFIAPI
++AhloReport (IN CONST CHAR8 *Format, ...)
++{
++  VA_LIST Args;
++
++  VA_START (Args, Format);
++  mReportLen += AsciiVSPrint (mReport + mReportLen, sizeof (mReport) - mReportLen, Format, Args);
++  VA_END (Args);
++}
++
++STATIC VOID
++AhloReportSave ()
++{
++  EFI_HANDLE                      *Handles = NULL;
++  UINTN                            Count   = 0;
++  EFI_SIMPLE_FILE_SYSTEM_PROTOCOL *Fs;
++  EFI_FILE_PROTOCOL               *Root;
++  EFI_FILE_PROTOCOL               *File;
++
++  if (EFI_ERROR (gBS->LocateHandleBuffer (ByProtocol, &gEfiSimpleFileSystemProtocolGuid, NULL, &Count, &Handles))) {
++    return;
++  }
++  for (UINTN i = 0; i < Count; i++) {
++    if (EFI_ERROR (gBS->HandleProtocol (Handles[i], &gEfiSimpleFileSystemProtocolGuid, (VOID **)&Fs)) || EFI_ERROR (Fs->OpenVolume (Fs, &Root))) {
++      continue;
++    }
++    if (!EFI_ERROR (Root->Open (Root, &File, L"\\sources\\boot_setup_original.wim", EFI_FILE_MODE_READ, 0))) {
++      File->Close (File);
++      if (!EFI_ERROR (Root->Open (Root, &File, L"\\ahlo_log", EFI_FILE_MODE_READ | EFI_FILE_MODE_WRITE | EFI_FILE_MODE_CREATE, EFI_FILE_DIRECTORY))) {
++        File->Close (File);
++      }
++      if (!EFI_ERROR (Root->Open (Root, &File, L"\\ahlo_log\\uefi.txt", EFI_FILE_MODE_READ | EFI_FILE_MODE_WRITE, 0))) {
++        File->Delete (File);
++      }
++      if (!EFI_ERROR (Root->Open (Root, &File, L"\\ahlo_log\\uefi.txt", EFI_FILE_MODE_READ | EFI_FILE_MODE_WRITE | EFI_FILE_MODE_CREATE, 0))) {
++        UINTN Size = mReportLen;
++        File->Write (File, &Size, mReport);
++        File->Close (File);
++      }
++    }
++    Root->Close (Root);
++  }
++  gBS->FreePool (Handles);
++}
++
++STATIC BOOLEAN
++AhloMapClock ()
++{
++  EFI_GCD_MEMORY_SPACE_DESCRIPTOR D;
++  EFI_STATUS                      Status;
++  UINT32                          Was;
++
++  if (EFI_ERROR (gDS->GetMemorySpaceDescriptor (0x1B3000, &D))) {
++    return FALSE;
++  }
++  Was = (UINT32)D.GcdMemoryType;
++  if (D.GcdMemoryType == EfiGcdMemoryTypeNonExistent) {
++    Status = gDS->AddMemorySpace (EfiGcdMemoryTypeMemoryMappedIo, 0x1B3000, SIZE_4KB, EFI_MEMORY_UC | EFI_MEMORY_XP);
++    AhloReport ("clock add %r\r\n", Status);
++    if (EFI_ERROR (Status) || EFI_ERROR (gDS->GetMemorySpaceDescriptor (0x1B3000, &D))) {
++      return FALSE;
++    }
++  }
++  if (D.GcdMemoryType != EfiGcdMemoryTypeMemoryMappedIo) {
++    AhloReport ("clock type %d, left alone\r\n", Was);
++    return FALSE;
++  }
++  if ((D.Attributes & EFI_MEMORY_UC) == 0) {
++    Status = gDS->SetMemorySpaceAttributes (0x1B3000, SIZE_4KB, EFI_MEMORY_UC | EFI_MEMORY_XP);
++    AhloReport ("clock attr %r\r\n", Status);
++    if (EFI_ERROR (Status)) {
++      return FALSE;
++    }
++  }
++  AhloReport ("clock map was type %d attr %lx\r\n", Was, D.Attributes);
++  return TRUE;
++}
++
++STATIC UINT32
++AhloMemoryType (IN UINT64 Address)
++{
++  EFI_MEMORY_DESCRIPTOR *Map     = NULL;
++  UINTN                  MapSize = 0;
++  UINTN                  Key;
++  UINTN                  DescSize;
++  UINT32                 Version;
++  UINT32                 Type = 99;
++
++  gBS->GetMemoryMap (&MapSize, NULL, &Key, &DescSize, &Version);
++  MapSize += 4096;
++  if (EFI_ERROR (gBS->AllocatePool (EfiBootServicesData, MapSize, (VOID **)&Map))) {
++    return Type;
++  }
++  if (!EFI_ERROR (gBS->GetMemoryMap (&MapSize, Map, &Key, &DescSize, &Version))) {
++    for (UINTN o = 0; o + DescSize <= MapSize; o += DescSize) {
++      EFI_MEMORY_DESCRIPTOR *D = (EFI_MEMORY_DESCRIPTOR *)((UINT8 *)Map + o);
++      if (Address >= D->PhysicalStart && Address < D->PhysicalStart + EFI_PAGES_TO_SIZE (D->NumberOfPages)) {
++        Type = D->Type;
++      }
++    }
++  }
++  gBS->FreePool (Map);
++  return Type;
++}
++
++STATIC VOID
++AhloStorageReport ()
++{
++  STATIC CONST UINT16 Regs[] = { 0x24, 0x28, 0x2C, 0x30, 0x34, 0x38, 0x3C, 0x40, 0x44, 0x48, 0xFC, 0x200, 0x204, 0x208, 0x20C, 0x210, 0x21C, 0x220, 0x240, 0x244, 0x24C, 0x250 };
++  EFI_HANDLE            *Handles = NULL;
++  UINTN                  Count   = 0;
++  UINTN                  Parts   = 0;
++  EFI_BLOCK_IO_PROTOCOL *Bio;
++  EFI_PHYSICAL_ADDRESS   Page;
++  UINT32                 Idr0;
++
++  AhloReport ("AHLO v17 storage report\r\n");
++  if (!EFI_ERROR (gBS->LocateHandleBuffer (ByProtocol, &gEfiBlockIoProtocolGuid, NULL, &Count, &Handles)) && !EFI_ERROR (gBS->AllocatePages (AllocateAnyPages, EfiBootServicesData, 4, &Page))) {
++    for (UINTN i = 0; i < Count; i++) {
++      if (EFI_ERROR (gBS->HandleProtocol (Handles[i], &gEfiBlockIoProtocolGuid, (VOID **)&Bio))) {
++        continue;
++      }
++      if (Bio->Media->LogicalPartition) {
++        Parts++;
++        continue;
++      }
++      AhloReport ("disk %d: present %d removable %d readonly %d block %d last %lx", i, Bio->Media->MediaPresent, Bio->Media->RemovableMedia, Bio->Media->ReadOnly, Bio->Media->BlockSize, Bio->Media->LastBlock);
++      if (Bio->Media->MediaPresent && Bio->Media->BlockSize >= 512 && Bio->Media->BlockSize <= 4096) {
++        UINT8     *Data   = (UINT8 *)(UINTN)Page;
++        EFI_STATUS Status = Bio->ReadBlocks (Bio, Bio->Media->MediaId, 1, Bio->Media->BlockSize, Data);
++        AhloReport (" | read %r gpt %d", Status, !EFI_ERROR (Status) && CompareMem (Data, "EFI PART", 8) == 0);
++      }
++      AhloReport ("\r\n");
++    }
++    AhloReport ("partitions seen: %d\r\n", Parts);
++    gBS->FreePages (Page, 4);
++    gBS->FreePool (Handles);
++  }
++  AhloReportSave ();
++
++  for (UINTN i = 0; i < ARRAY_SIZE (Regs); i++) {
++    AhloReport ("sdhc %03x = %08x\r\n", Regs[i], MmioRead32 (0x007C4000 + Regs[i]));
++  }
++  AhloReportSave ();
++
++  // SMMU: how USB (0x540) and eMMC (0x560) memory traffic is routed. S2CR type 0 translate, 1 bypass, 2 fault
++  Idr0 = MmioRead32 (0x15000020);
++  mClockReady = AhloMapClock ();
++  if (mClockReady) {
++    AhloReport ("clock cmd %08x cfg %08x branch %08x dll2 %08x\r\n", MmioRead32 (0x1B3010), MmioRead32 (0x1B3014), MmioRead32 (0x1B3008), MmioRead32 (0x7C4254));
++  }
++  AhloReport ("smmu cr0 %08x idr0 %08x\r\n", MmioRead32 (0x15000000), Idr0);
++  for (UINT32 n = 0; n < (Idr0 & 0xFF); n++) {
++    UINT32 Smr  = MmioRead32 (0x15000800 + n * 4);
++    UINT32 Mask = (Smr >> 16) & 0x7FFF;
++    if ((Smr & BIT31) == 0) {
++      continue;
++    }
++    if (((Smr ^ 0x540) & 0x7FFF & ~Mask) == 0 || ((Smr ^ 0x560) & 0x7FFF & ~Mask) == 0) {
++      UINT32 S2cr  = MmioRead32 (0x15000C00 + n * 4);
++      UINT32 Idr1  = MmioRead32 (0x15000024);
++      UINTN  Size  = (Idr1 & BIT31) ? SIZE_64KB : SIZE_4KB;
++      UINTN  Bank  = 0x15000000 + Size * ((UINTN)2 << ((Idr1 >> 28) & 7)) + Size * (S2cr & 0xFF);
++      UINT64 Ttbr;
++
++      AhloReport ("smmu %d smr %08x s2cr %08x idr1 %08x bank %lx\r\n", n, Smr, S2cr, Idr1, (UINT64)Bank);
++      if (((S2cr >> 16) & 3) != 0 || Bank + 0x100 > 0x15100000) {
++        continue;
++      }
++      Ttbr = MmioRead32 (Bank + 0x20) | LShiftU64 (MmioRead32 (Bank + 0x24), 32);
++      AhloReport ("  sctlr %08x tcr %08x tcr2 %08x mair %08x ttbr0 %lx memtype %d fsr %08x far %08x\r\n", MmioRead32 (Bank), MmioRead32 (Bank + 0x30), MmioRead32 (Bank + 0x10), MmioRead32 (Bank + 0x38), Ttbr, AhloMemoryType (Ttbr & 0xFFFFFFFFF000ULL), MmioRead32 (Bank + 0x58), MmioRead32 (Bank + 0x60));
++      if (((Smr ^ 0x560) & 0x7FFF & ~Mask) == 0 && Mask == 0) {
++        mEmmcBank = Bank;
++      }
++    }
++  }
++  AhloReport ("end\r\n");
++  AhloReportSave ();
++}
++
++STATIC VOID
++EFIAPI
++AhloReadyToBoot (IN EFI_EVENT Event, IN VOID *Context)
++{
++  AhloSquare (1, 0x00FFFFFF);
++  if (mReportLen == 0) {
++    AhloStorageReport ();
++  }
++}
++
++STATIC VOID
++AhloInstallMarkers ()
++{
++  EFI_GRAPHICS_OUTPUT_PROTOCOL *Gop = NULL;
++  EFI_EVENT                     Event;
++  EFI_TPL                       Tpl;
++
++  if (mRealExitBootServices != NULL) {
++    return;
++  }
++  if (EFI_ERROR (gBS->LocateProtocol (&gEfiGraphicsOutputProtocolGuid, NULL, (VOID **)&Gop)) || Gop->Mode->FrameBufferBase == 0 || Gop->Mode->Info->HorizontalResolution < 600 || Gop->Mode->Info->VerticalResolution < 600) {
++    Print (L"No framebuffer, progress squares off\n");
++    return;
++  }
++  mFb       = (UINT32 *)(UINTN)Gop->Mode->FrameBufferBase;
++  mFbStride = Gop->Mode->Info->PixelsPerScanLine;
++  mFbWidth  = Gop->Mode->Info->HorizontalResolution;
++  Print (L"Framebuffer %lx %dx%d stride %d format %d\n", Gop->Mode->FrameBufferBase, mFbWidth, Gop->Mode->Info->VerticalResolution, mFbStride, Gop->Mode->Info->PixelFormat);
++  EfiCreateEventReadyToBootEx (TPL_CALLBACK, AhloReadyToBoot, NULL, &Event);
++
++  Tpl                   = gBS->RaiseTPL (TPL_HIGH_LEVEL);
++  mRealExitBootServices = gBS->ExitBootServices;
++  mRealAllocatePages    = gBS->AllocatePages;
++  gBS->ExitBootServices = AhloExitBootServices;
++  gBS->AllocatePages    = AhloAllocatePages;
++  gBS->Hdr.CRC32        = 0;
++  gBS->Hdr.CRC32        = CalculateCrc32 ((UINT8 *)gBS, gBS->Hdr.HeaderSize);
++  gBS->RestoreTPL (Tpl);
++}
++
++//
++// Ahlo 1: RAM that Android's kernel really uses on this phone (/proc/iomem "System RAM").
++// Anything the OS could reuse outside this list is reported, and fenced off when it is still free.
++//
++STATIC CONST UINT64 mAndroidRam[][2] = {
++  {0x808F5000, 0x80900000},   {0x80C00000, 0x82A00000},   {0x82D00000, 0x84B00000},   {0x8941C000, 0x8A000000},
++  {0x97A00000, 0xA6E00000},   {0xA6E40000, 0xA6F00000},   {0xA7000000, 0xE0600000},   {0xE0A00000, 0xE8800000},
++  {0xECE00000, 0xF1400000},   {0xF1600000, 0x100000000},  {0x800000000, 0x83FE00000}, {0x840000000, 0x87C700000}
++};
++
++STATIC VOID
++AhloFence (IN UINT32 Type, IN UINT64 Start, IN UINT64 End)
++{
++  EFI_PHYSICAL_ADDRESS Address = Start;
++  EFI_STATUS           Status  = EFI_ACCESS_DENIED;
++
++  if (Type == EfiConventionalMemory) {
++    Status = gBS->AllocatePages (AllocateAddress, EfiReservedMemoryType, EFI_SIZE_TO_PAGES (End - Start), &Address);
++  }
++  Print (L"NOT ANDROID RAM %lx-%lx type %d: %s\n", Start, End, Type, EFI_ERROR (Status) ? L"IN USE, not fenced" : L"fenced off");
++}
++
++STATIC VOID
++AhloCheckRam ()
++{
++  EFI_MEMORY_DESCRIPTOR *Map     = NULL;
++  UINTN                  MapSize = 0;
++  UINTN                  Key;
++  UINTN                  DescSize;
++  UINT32                 Version;
++  UINT32                 Bad     = 0;
++  UINT64                 Free    = 0;
++  UINT64                 Top     = 0;
++  EFI_STATUS             Status;
++
++  gBS->GetMemoryMap (&MapSize, NULL, &Key, &DescSize, &Version);
++  MapSize += 4096;
++  if (EFI_ERROR (gBS->AllocatePool (EfiBootServicesData, MapSize, (VOID **)&Map))) {
++    Print (L"RAM CHECK: no memory\n");
++    return;
++  }
++  Status = gBS->GetMemoryMap (&MapSize, Map, &Key, &DescSize, &Version);
++  if (EFI_ERROR (Status)) {
++    Print (L"RAM CHECK: failed %r\n", Status);
++    gBS->FreePool (Map);
++    return;
++  }
++  for (UINTN o = 0; o + DescSize <= MapSize; o += DescSize) {
++    EFI_MEMORY_DESCRIPTOR *D   = (EFI_MEMORY_DESCRIPTOR *)((UINT8 *)Map + o);
++    UINT64                 Pos = D->PhysicalStart;
++    UINT64                 End = Pos + EFI_PAGES_TO_SIZE (D->NumberOfPages);
++
++    // Only types an OS takes over after the handover
++    if (D->Type != EfiConventionalMemory && D->Type != EfiLoaderCode && D->Type != EfiLoaderData && D->Type != EfiBootServicesCode && D->Type != EfiBootServicesData && D->Type != EfiACPIReclaimMemory) {
++      continue;
++    }
++    if (D->Type == EfiConventionalMemory) {
++      Free += End - Pos;
++    }
++    Top = MAX (Top, End);
++    for (UINTN i = 0; i < ARRAY_SIZE (mAndroidRam) && Pos < End; i++) {
++      if (mAndroidRam[i][1] <= Pos) {
++        continue;
++      }
++      if (mAndroidRam[i][0] > Pos) {
++        UINT64 Stop = MIN (End, mAndroidRam[i][0]);
++        AhloFence (D->Type, Pos, Stop);
++        Bad++;
++        Pos = Stop;
++      }
++      if (Pos < End) {
++        Pos = MIN (End, mAndroidRam[i][1]);
++      }
++    }
++    if (Pos < End) {
++      AhloFence (D->Type, Pos, End);
++      Bad++;
++    }
++  }
++  gBS->FreePool (Map);
++  Print (L"RAM CHECK: %d bad areas, free %ld MB, top %lx\n", Bad, Free >> 20, Top);
++}
++
++STATIC BOOLEAN
++AhloUsbHostPrompt ()
++{
++  EFI_HANDLE  Peripheral;
++  VOID       *Interface = NULL;
++  UINT8       Plug      = 0;
++  UINTN       Clear     = 0;
++
++  gST->ConOut->ClearScreen (gST->ConOut);
++  Print (L"\n\n\n\n=== AHLO USB HOST v17 eMMC ===\n\nUnplug the PC, then plug in the hub. It starts by itself.\n(Volume Down = skip, USB stays off)\n\n");
++
++  // Wait until nothing has fed the port for one second
++  for (UINTN i = 0; i < 1200 && Clear < 10; i++) {
++    if (AhloWaitVolumeDown (0)) {
++      return FALSE;
++    }
++    Clear = (AhloPmiRead (0x1310, &Plug) == 0 && (Plug & BIT4) == 0) ? Clear + 1 : 0;
++    gBS->Stall (100000);
++  }
++  if (Clear < 10) {
++    Print (L"PC still plugged in, USB stays off\n");
++    return FALSE;
++  }
++
++  // Start as the driver expects (peripheral), stop it, then drop the duplicate handle
++  EfiEventGroupSignal (&gUsbControllerInitGuid);
++  gBS->Stall (1000000);
++  Peripheral = AhloFindPeripheralHandle (&Interface);
++  EfiEventGroupSignal (&mUsbToggleModeGuid);
++  gBS->Stall (1500000);
++  if (Peripheral != NULL) {
++    gBS->DisconnectController (Peripheral, NULL, NULL);
++    gBS->UninstallProtocolInterface (Peripheral, &mQcomUsbConfigGuid, Interface);
++  }
++
++  Print (L"Waiting for the hub (60 s)...\n");
++  if (!AhloOtgStart (60000)) {
++    AhloLogPmi (L"no hub");
++    gBS->Stall (5000000);
++    return FALSE;
++  }
++  EfiEventGroupSignal (&gUsbControllerInitGuid);
++  AhloWatch (L"host", 6000, FALSE);
++  AhloLogPmi (L"ready");
++  AhloCheckRam ();
++  AhloInstallMarkers ();
++  Print (L"\n%s\n", mLast.Devices != 0 ? L"USB READY. Keep the hub in until Android is back up." : L"No USB devices found.");
++  gBS->Stall (4000000);
++  return TRUE;
++}
++
+ VOID
+ EFIAPI
+ PlatformBootManagerBeforeConsole ()
+@@ -56,8 +816,7 @@ PlatformBootManagerBeforeConsole ()
+   // Execute Secondary Before Console
+   DeviceBootManagerBeforeConsole (NULL, NULL);
+ 
+-  // Initialise USB controller
+-  EfiEventGroupSignal (&gUsbControllerInitGuid);
++  // Ahlo 1: USB is started from AhloUsbHostPrompt () once the PC is unplugged
+ }
+ 
+ VOID
+@@ -158,6 +917,11 @@ PlatformBootManagerPriorityBoot (IN OUT UINT16 **BootNext)
+ 
+   // Get Boot Manager Flag
+   BootManagerFlag = EnterBootManager ();
++
++  // Ahlo 1: Offer USB Host Mode, then always open the menu
++  if (AhloUsbHostPrompt ()) {
++    BootManagerFlag = TRUE;
++  }
+   if (BootManagerFlag == FALSE) {
+     return;
+   }
+diff --git a/Silicon/Silicium/SiliciumPkg/Library/BootManagerLib/BootManagerLib.inf b/Silicon/Silicium/SiliciumPkg/Library/BootManagerLib/BootManagerLib.inf
+index 69d5da2..06969ec 100644
+--- a/Silicon/Silicium/SiliciumPkg/Library/BootManagerLib/BootManagerLib.inf
++++ b/Silicon/Silicium/SiliciumPkg/Library/BootManagerLib/BootManagerLib.inf
+@@ -25,6 +25,7 @@
+   SiliciumPkg/SiliciumPkg.dec
+ 
+ [LibraryClasses]
++  DxeServicesTableLib
+   PcdLib
+   DebugLib
+   AcpiTableUpdateLib
+@@ -37,6 +38,10 @@
+   BootGraphicsLib
+   DevicePathLib
+   PrintLib
++  IoLib
++  BaseMemoryLib
++  UefiLib
++  UefiBootManagerLib
+ 
+ [Pcd]
+   gEfiMdePkgTokenSpaceGuid.PcdPlatformBootTimeOut
+@@ -49,3 +54,7 @@
+   gKeypadDeviceProtocolGuid
+   gEfiGraphicsOutputProtocolGuid
+   gEfiSimpleTextInputExProtocolGuid
++  gEfiUsb2HcProtocolGuid
++  gEfiUsbIoProtocolGuid
++  gEfiBlockIoProtocolGuid
++  gEfiSimpleFileSystemProtocolGuid

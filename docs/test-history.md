@@ -1,0 +1,34 @@
+# Test history
+
+Every build was started with `fastboot boot`. None was flashed.
+
+| Test | Result |
+|---|---|
+| 1 | First boot of our UEFI. Crash 1: protected power chip write |
+| 2 | First ACPI build, made before the crash fixes. Not used |
+| 3 | Crash 1 fixed. Crash 2 at the boot manager |
+| 4 | **Boot menu works.** Keyboard gets power but no input |
+| 5 | USB host driver loads, 0 devices, started twice by mistake |
+| 6, 7 | Double start fixed, ports still empty |
+| 8 | Built on a wrong theory, never run |
+| 9 | Direct host start: no controller |
+| 10 | PHY looks healthy, ports still empty |
+| 11 | 3.05 V supply was already on |
+| 12 | Compared with Android: found the port role and 5 V differences |
+| 13 | **USB works:** 6 devices, keyboard Enter works |
+| 14 | **Automatic USB start, ACPI on,** arrow keys work. Windows' boot program starts, then crash 3 |
+| 15 | Memory map fixed, crash 3 gone. Plain blue screen, then black |
+| 16 | Progress squares added. **Windows 11 Setup booted once**, later tries ended in crashdump mode |
+| 17 | RAM check: 0 bad areas. Setup booted again, but the keyboard died once Windows ran |
+| 18 | **USB works in Windows Setup:** `_CCA` changed from 1 to 0 |
+| 19 | Storage added to the ACPI tables. The controller starts, but no eMMC shows up |
+| 20 | Our UEFI reads the eMMC fine and saves its own log to the USB stick |
+| 21 | SMMU switched off for the eMMC. No change: it was already off |
+| 22 | Storage clock slowed from 384 to 192 MHz. Still no eMMC |
+| 23 | HS400 mode cleared too. First a crash, then with Windows' fast modes off: **eMMC visible in Windows.** Still the current build |
+
+With test23:
+
+- Read test passed: 0 wrong partitions.
+- Phone repartitioned, Windows 11 Pro installed to the eMMC.
+- **The full Windows started from the eMMC.** Its first setup failed at one step, see [windows.md](windows.md).
