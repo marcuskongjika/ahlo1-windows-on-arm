@@ -14,7 +14,7 @@
 
 Bit meanings come from Qualcomm's similar "smb5" chargers, and match what we saw.
 
-Order that works:
+Order that works after `fastboot boot`. [Without a PC](#starting-without-a-pc) it is different:
 
 1. Wait until no outside power is on the port (`0x1310` bit 4 clear).
 2. Signal `UsbControllerInit` (`1c0cffce-fc8d-4e44-8c78-9c9e5b530d36`). The driver always starts as a USB *device*.
@@ -25,6 +25,27 @@ Order that works:
 7. Signal `UsbControllerInit` again. It now starts as host.
 
 A 200 ms timer turns the 5 V off and restores `0x1544 = 02` if the hub is unplugged. **This has not been tested**, and it stops running once an operating system takes over. In Windows, [our port driver](power.md#charging) does that job.
+
+## Starting without a PC
+
+Started by the [Android app](reboot-app.md) instead of `fastboot boot`, the same UEFI had no USB at all. In Windows, the keyboard was dead too.
+
+**Cause:** the driver starts as a device, and the toggle event then has to stop it to switch to host. Without fastboot before us, stopping fails, and the driver drops the switch without an error. We don't know why stopping fails.
+
+**Fix (test37):** never start as a device. Leave the same notes the toggle leaves in the driver's memory, then start it once:
+
+| Offset in UsbConfigDxe | Value | Meaning |
+|---|---|---|
+| `0x13418` | `1` | Use the override |
+| `0x1341C` | `1` | Override mode: host |
+| first word of the core structure (pointer at `0x13350`) | `8` | The core's own mode |
+| `0x137FC` | `0` | The port timer has had its one turn |
+
+The last one is there because of test36. While the port waits for a hub, its state flickers. A timer in the driver took that for a PC being plugged in and changed the override back to "device". So we set everything and signal `UsbControllerInit` in one step, at `TPL_CALLBACK`, where the timer can't get in between.
+
+We ran the driver's own start, stop, switch and plug-in code on the PC in a small interpreter. It reproduced both failures from the phone's logs, and with the fix, all 2,080 orders of plug, unplug and flicker we tried ended in host mode.
+
+**Wrong first guess:** that the USB supplies were off. Three of them were (LDO 7, 23 and 25), but the driver turns them on. test35 also turned them on itself, and USB still didn't start.
 
 ## Calls into the phone's drivers
 
@@ -43,7 +64,7 @@ Kept so nobody repeats them:
 - **The debug USB block (EUD) is in the way.** It reads 0, disabled.
 - **The USB PHY's 3.05 V supply is off.** It was already on. Our request changed it from 3072 to 3048 mV and nothing else.
 - **The FSA4480 audio/USB switch is in the wrong position.** It is in the device tree but never answers, so it is probably not fitted.
-- **Patching the driver to start directly as host** (UsbConfigDxe `0x17A4`). No controller appears, because the toggle sets a flag this skips. Reverted.
+- **Patching the driver to start directly as host** (UsbConfigDxe `0x17A4`). No controller appears, because the toggle sets a flag this skips. Setting that flag as well is what [finally worked](#starting-without-a-pc).
 
 ## Still unexplained
 

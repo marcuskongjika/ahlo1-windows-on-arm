@@ -1,6 +1,6 @@
 # Test history
 
-Every build was started with `fastboot boot`. None was flashed. The only thing we flashed for this port is the partition with Windows' boot files, see [windows.md](windows.md#moving-the-boot-files-to-the-phone).
+Builds up to test32 were started with `fastboot boot`. Later ones came from the [Android app](reboot-app.md), which borrows the recovery partition for a few seconds. The only thing we flashed with fastboot for this port is the partition with [Windows' boot files](windows.md#moving-the-boot-files-to-the-phone).
 
 | Test | Result |
 |---|---|
@@ -33,7 +33,13 @@ Every build was started with `fastboot boot`. None was flashed. The only thing w
 | 28 | Touch chip added to the ACPI tables. With our own driver, **touch works in Windows** |
 | 29 | Battery added to the ACPI tables. Works, but shows 20% instead of about 50% |
 | 30 | **Battery level right.** USB-C port device added for our charging driver. Boot logo removed. Windows freezes when the hub is unplugged |
-| 31 | Kept the USB PHY awake, on a wrong theory. Still froze, then `INACCESSIBLE_BOOT_DEVICE`. After moving the boot files to the phone, the same build **runs without the USB stick and charges**. **Current build** |
+| 31 | Kept the USB PHY awake, on a wrong theory. Still froze, then `INACCESSIBLE_BOOT_DEVICE`. After moving the boot files to the phone, the same build **runs without the USB stick and charges** |
+| 32 | **Windows starts by itself,** also without a hub |
+| 33 | Old test prompts removed. Not run on its own |
+| 34 | Puts Android's recovery back. **First start from the Android app.** Windows runs, but USB is dead. The same build works with `fastboot boot` |
+| 35 | Turns on the USB supplies, on a wrong theory. Still no USB, but the log now goes to the phone |
+| 36 | USB driver set to host mode before its first start. Its port timer changed it back |
+| 37 | Set and started in one step. **USB works from the Android app. Current build** |
 
 With test23:
 

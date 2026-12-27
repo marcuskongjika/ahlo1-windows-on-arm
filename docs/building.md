@@ -1,0 +1,47 @@
+# Building it yourself
+
+Not included in this repo: the phone's own UEFI drivers and device tree as separate files, partition backups and Windows files. **The UEFI won't build without the phone's drivers and device tree.**
+
+| Folder | Contents |
+|---|---|
+| [`uefi/`](../uefi/) | Our additions to [Mu-Silicium](https://github.com/Project-Silicium/Mu-Silicium), based on commit `afbb34f` |
+| [`acpi/`](../acpi/) | The ACPI tables and the script that makes them from the phone's device tree |
+| [`driver/`](../driver/) | Our Windows [touch driver](touch.md), with the chip's program |
+| [`port_driver/`](../port_driver/) | Our Windows [USB-C port driver](power.md#charging), needed for charging |
+| [`reboot_app/`](../reboot_app/) | The [Reboot to Windows](reboot-app.md) app for Android |
+| [`tools/`](../tools/) | The fix for [Windows' first setup](windows.md) |
+
+## UEFI
+
+Copy `uefi/` over a Mu-Silicium checkout, apply `bootmanager.patch`, and add the phone's own files as `Binaries/cav`, `Resources/DTBs/cav.dtb` and the ACPI package. Then:
+
+```sh
+export CLANGPDB_AARCH64_PREFIX=aarch64-linux-gnu-
+python build_uefi.py -d cav -r DEBUG
+fastboot boot <image>
+```
+
+The touch test also needs `driver/AhloTouchFw.h`, copied next to `BootManager.c`.
+
+DEBUG builds print their log on the phone's screen. Release builds print nothing early on.
+
+If fastboot doesn't see the phone on Windows, see step 2 of [Unlocking and rooting](unlocking.md).
+
+## ACPI tables
+
+`build_acpi.py` makes APIC, FACP, GTDT, PPTT and the two DSDT sources from the device tree. `DSDT_Port.asl` is the one in use. It is `DSDT_eMMC.asl` plus the touch chip, the battery and the USB-C port, added by hand. `DSDT_Touch.asl` is the step before it, with only the touch chip. `DSDT_NoStorage.asl` hides the eMMC from Windows, so start with that one.
+
+## The Android app
+
+See [reboot-app.md](reboot-app.md#building-it).
+
+## Patches to the phone's own drivers
+
+Offsets are into the extracted `.efi` files.
+
+| Driver | Offset | Change | Why |
+|---|---|---|---|
+| ButtonsDxe | `0x3A08`, `0x3A0C` | Power key sends Enter | Menu selection (not confirmed on the phone) |
+| PmicDxe | `0x13054`, `0x13068`, `0x1307C`, `0x13090`, `0x130A4`, `0x130B8`, `0x130CC`, `0x130E0` | Skip 8 register writes | Writing to protected PM6450 registers crashed the boot (crash 1, first seen at `0xD544`) |
+| PmicDxe | `0x1518` | Return instead of running `pm_exit_cleanup` | It touched a locked register block when leaving for an OS (crash 2) |
+| UsbConfigDxe | `0x1744` | Skip the shutdown call at ExitBootServices | Would shut down USB just as Windows takes over |

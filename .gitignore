@@ -7,3 +7,8 @@
 *.key
 *.img
 *.fd
+reboot_app/key.jks
+reboot_app/out/
+*.apk
+*.idsig
+*.jks

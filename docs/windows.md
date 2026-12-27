@@ -4,7 +4,7 @@ Windows 11 Pro ARM64 (build 26300) is on the eMMC. Its boot files were on the US
 
 ## How it is installed
 
-1. Boot our UEFI with `fastboot boot`, then Windows PE from the USB stick.
+1. Start our UEFI with `fastboot boot`, then Windows PE from the USB stick.
 2. Check the size, partition table and partition ID, then format only the Windows partition.
 3. Unpack the image with `dism /Apply-Image`. This took about 10 minutes.
 4. In the new Windows' offline registry, set the two slow storage switches from [storage.md](storage.md) and `Start = 0` for `sdbus` and `sdstor`.
