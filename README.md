@@ -15,7 +15,7 @@ We looked for an existing Windows or UEFI port for this chip (Qualcomm SM4450) a
 | USB hub, keyboard, USB drive | Works, in the UEFI and in Windows |
 | Internal storage (eMMC) in Windows | Works, in slow mode |
 | Windows PE | Works |
-| Windows 11 Pro on the eMMC | **Starts.** First setup failed at one step. Reinstalled with a fix, setup not run again yet |
+| Windows 11 Pro on the eMMC | **Works. Reached the desktop on 26 December 2026** |
 | Touch | [Researched](docs/touch.md), nothing built yet |
 | Charging, buttons in Windows | Not started |
 | Wi-Fi, GPU, sound, modem | Not started |
@@ -177,10 +177,9 @@ Offsets are into the extracted `.efi` files.
 
 ## Next steps
 
-1. Finish Windows' first setup.
-2. Touch, starting with a test in the UEFI.
-3. Charging and buttons in Windows.
-4. Start without the USB stick, and later without a PC.
+1. Touch, starting with a test in the UEFI.
+2. Charging and buttons in Windows.
+3. Start without the USB stick, and later without a PC.
 
 ## Credits
 

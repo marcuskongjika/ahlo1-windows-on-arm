@@ -21,11 +21,34 @@ BCD: Failed to get system partition. Status: c0000452
 Failure occurred while executing 'Sysprep_Online_Specialize_Bcd' from C:\Windows\System32\spbcd.dll
 ```
 
-Windows wants to update its boot files, but can't find the partition it was started from, because that one is on the USB stick. We already make the boot entry ourselves, so the step isn't needed.
+Windows wants to update its boot files, but can't find the partition it was started from.
 
-[`tools/strip_spbcd.py`](../tools/strip_spbcd.py) removes it from the setup list. The new file has to replace the original before the first start. `robocopy /B` can overwrite it, although it belongs to TrustedInstaller.
+[`tools/strip_spbcd.py`](../tools/strip_spbcd.py) removes that step from the setup list. The new file has to replace the original before the first start. `robocopy /B` can overwrite it, although it belongs to TrustedInstaller.
 
-**Not proven yet:** Windows is reinstalled with this change, but the first setup hasn't run again.
+That only got us to the next one.
+
+## Second failure: "could not update the computer's boot configuration"
+
+```
+IBSLIB BFSVC: Failed to get partition name. Status = 0xc0000452
+CallBack_MungeBootEntries:Failed to modify boot entries; GLE = 1168
+```
+
+Same cause. In `ntoskrnl.exe`, `SiValidateSystemPartition` only accepts a GPT partition of the **EFI** type (`c12a7328-f81f-11d2-ba4b-00a0c93ec93b`). The boot partition on our USB stick was typed as normal data.
+
+What we changed before the next reinstall:
+
+1. **Marked the stick's boot partition as EFI.** This only changes its type, no files. Windows then stops giving it a drive letter, so scripts have to mount it by its volume ID.
+2. **Set `BcdHandledExternally` = 1** (DWORD) in `HKLM\SYSTEM\Setup\Image Based Setup` of the unpacked Windows. In the code, both failing steps check it and skip their work. A normally installed PC we looked at has it set, but unpacking with `dism` leaves it out.
+
+**Setup then finished and Windows reached the desktop.** We kept all three changes and didn't test which ones are really needed.
+
+Two dead ends:
+
+- The registry value `WindowsSysPartDevice` looks like a way to name the partition by hand, but the kernel rewrites or deletes it at every start.
+- A failed setup can't simply be continued. It marks the install as broken, so we unpacked Windows again each time.
+
+Setup restarts the phone once on the way, which lands in Android. Start the UEFI again and it carries on.
 
 ## Good to know
 
