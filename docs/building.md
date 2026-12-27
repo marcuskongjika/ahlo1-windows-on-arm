@@ -7,9 +7,10 @@ Not included in this repo: the phone's own UEFI drivers and device tree as separ
 | [`uefi/`](../uefi/) | Our additions to [Mu-Silicium](https://github.com/Project-Silicium/Mu-Silicium), based on commit `afbb34f` |
 | [`acpi/`](../acpi/) | The ACPI tables and the script that makes them from the phone's device tree |
 | [`driver/`](../driver/) | Our Windows [touch driver](touch.md), with the chip's program |
-| [`port_driver/`](../port_driver/) | Our Windows [USB-C port driver](power.md#charging), needed for charging |
+| [`port_driver/`](../port_driver/) | Our Windows [USB-C port driver](power.md#charging), needed for charging and the [buttons](buttons.md) |
+| [`wifi_driver/`](../wifi_driver/) | Our Windows [Wi-Fi driver](wifi.md) |
 | [`reboot_app/`](../reboot_app/) | The [Reboot to Windows](reboot-app.md) app for Android |
-| [`tools/`](../tools/) | The fix for [Windows' first setup](windows.md) |
+| [`tools/`](../tools/) | The fix for [Windows' first setup](windows.md), and a PC test for the [buttons](buttons.md) |
 
 ## UEFI
 
@@ -24,6 +25,8 @@ fastboot boot <image>
 The touch test also needs `driver/AhloTouchFw.h`, copied next to `BootManager.c`.
 
 DEBUG builds print their log on the phone's screen. Release builds print nothing early on.
+
+`uefi/wifi/` is optional and adds the [Wi-Fi start](wifi.md#building-it).
 
 If fastboot doesn't see the phone on Windows, see step 2 of [Unlocking and rooting](unlocking.md).
 

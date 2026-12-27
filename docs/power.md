@@ -57,7 +57,7 @@ The problem was the port. The phone has one USB-C port, and our UEFI makes it fe
 1. If the hub is gone, or outside power shows up, it turns the 5 V output off after 200 ms.
 2. If a hub is plugged in again and there is no outside power, it turns the output back on after 300 ms.
 
-The 5 V switch (`0x1140`) is the only thing it ever writes. It attaches to `ACPI\AHLO0002` from `DSDT_Port.asl`. `port.cmd` installs it, and the signing notes in [touch.md](touch.md#what-you-need) apply here too.
+The 5 V switch (`0x1140`) is the only hardware setting it ever changes. It also reads the [buttons](buttons.md). It attaches to `ACPI\AHLO0002` from `DSDT_Port.asl`. `port.cmd` installs it, and the signing notes in [touch.md](touch.md#what-you-need) apply here too.
 
 **Result:** with the hub pulled out and a wall charger plugged in, Windows showed the charging symbol and the battery went from 40% to 41% within a few minutes, with Windows running. We haven't measured the speed, charged to full, or tried plugging the hub back in yet.
 

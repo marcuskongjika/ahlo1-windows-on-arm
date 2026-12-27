@@ -6,7 +6,7 @@ Class       = System
 ClassGuid   = {4d36e97d-e325-11ce-bfc1-08002be10318}
 Provider    = %Provider%
 CatalogFile = ahloport.cat
-DriverVer   = 12/27/2026,1.0.0.0
+DriverVer   = 12/27/2026,1.1.0.0
 PnpLockdown = 1
 
 [DestinationDirs]
@@ -30,6 +30,13 @@ CopyFiles = AhloPort.Files
 [AhloPort.Files]
 ahloport.sys
 
+[AhloPort.NT.HW]
+AddReg = AhloPort.Vhf
+
+[AhloPort.Vhf]
+; Microsoft's Virtual HID Framework makes the keyboard Windows sees for the buttons
+HKR,, "LowerFilters", 0x00010000, "vhf"
+
 [AhloPort.NT.Services]
 AddService = AhloPort, 0x00000002, AhloPort.Service
 
@@ -49,4 +56,4 @@ KmdfLibraryVersion = 1.33
 [Strings]
 Provider = "Ahlo 1 port"
 Disk     = "Ahlo 1 port driver"
-Device   = "Ahlo 1 USB-C port"
+Device   = "Ahlo 1 USB-C port and buttons"

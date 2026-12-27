@@ -19,4 +19,5 @@ L="$WDK/Lib/$V/km/ARM64"; F="$WDK/Lib/wdf/kmdf/ARM64/1.33"
 # /tsaware:no matters: with that flag set, Windows refuses the driver (code 39, C0000018)
 lld-link /nologo /machine:arm64 /driver /subsystem:native,10.0 /osversion:10.0 /version:10.0 /tsaware:no \
   /entry:FxDriverEntry /nodefaultlib /release /opt:ref /opt:icf /out:ahloport.sys ahloport.obj \
-  "$L/ntoskrnl.lib" "$L/hal.lib" "$L/bufferoverflowfastfailk.lib" "$F/wdfldr.lib" "$F/wdfdriverentry.lib"
+  "$L/ntoskrnl.lib" "$L/hal.lib" "$L/bufferoverflowfastfailk.lib" "$F/wdfldr.lib" "$F/wdfdriverentry.lib" \
+  "$L/vhfkm.lib" "$L/libcntpr.lib"

@@ -1,6 +1,6 @@
 @echo off
-rem SPDX-License-Identifier: MPL-2.0
 setlocal
+rem SPDX-License-Identifier: MPL-2.0
 rem Installs the Ahlo 1 USB-C port driver on the phone. Run as admin.
 rem "port" = install, "port log" = save what happened to the SanDisk, "port off" = switch it off
 if /i not "%PROCESSOR_ARCHITECTURE%"=="ARM64" echo ===== This is only for the phone. Nothing was changed. =====& goto :eof
@@ -45,6 +45,7 @@ pnputil /disable-device "ACPI\AHLO0002\0"
 goto :eof
 :save
 pnputil /enum-devices /deviceid "ACPI\AHLO0002" /drivers >> %LOG% 2>&1
+pnputil /enum-devices /class Keyboard /drivers >> %LOG% 2>&1
 sc query AhloPort >> %LOG% 2>&1
 reg query %KEY% >> %LOG% 2>&1
 goto :eof
