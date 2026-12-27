@@ -29,7 +29,8 @@ Every build was started with `fastboot boot`. None was flashed.
 | 24 | 1 GB of RAM freed: Windows now has 3.2 GB instead of 2.2 |
 | 25 | Touch pins read, they look right |
 | 26 | **The touch chip answers** with its ID, `87 25`. The screen doesn't blink when it resets |
-| 27 | **Touch works in our UEFI:** loads the chip's program and draws dots under your fingers. **Current build** |
+| 27 | **Touch works in our UEFI:** loads the chip's program and draws dots under your fingers |
+| 28 | Touch chip added to the ACPI tables. With our own driver, **touch works in Windows**. **Current build** |
 
 With test23:
 

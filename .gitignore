@@ -1,0 +1,10 @@
+AhloTouchFw.h
+*.sys
+*.obj
+*.cat
+*.cer
+*.pfx
+*.pem
+*.key
+*.img
+*.fd

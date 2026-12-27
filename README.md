@@ -6,7 +6,7 @@ We looked for an existing Windows or UEFI port for this chip (Qualcomm SM4450) a
 
 **This is a log of one person's experiment, not an install guide.** There are no ready-made images here. Copying these steps onto another phone can brick it.
 
-## Status (2026-12-27)
+## Status (26 December 2026)
 
 | Part | State |
 |---|---|
@@ -16,11 +16,11 @@ We looked for an existing Windows or UEFI port for this chip (Qualcomm SM4450) a
 | Internal storage (eMMC) in Windows | Works, in slow mode |
 | Windows PE | Works |
 | Windows 11 Pro on the eMMC | **Works. Reached the desktop on 26 December 2026** |
-| Touch | [Works in our UEFI](docs/touch.md). The Windows driver is next |
+| Touch | **[Works in Windows](docs/touch.md)**, with our own driver |
 | Charging, buttons in Windows | Not started |
 | Wi-Fi, GPU, sound, modem | Not started |
 
-So far everything in Windows runs on Microsoft's built-in drivers.
+Touch uses [our own driver](driver/). Everything else that works in Windows runs on Microsoft's built-in drivers.
 
 ## Unlocking and rooting (August 2026)
 
@@ -91,8 +91,8 @@ This phone has no `init_boot`, so Magisk goes in `boot`. `vbmeta` could stay sto
 - [Memory map](docs/memory-map.md): the crash when Windows first started
 - [Storage](docs/storage.md): making Windows see the eMMC, and partition table warnings
 - [Windows](docs/windows.md): the install, and the setup error
-- [Touch](docs/touch.md): how the chip works, and the plan for Windows
-- [Test history](docs/test-history.md): all 23 builds, including the wrong turns
+- [Touch](docs/touch.md): how the chip works, and our Windows driver
+- [Test history](docs/test-history.md): all the builds, including the wrong turns
 
 ## Safety rules
 
@@ -141,6 +141,7 @@ IDs that Windows' built-in drivers match: USB `ACPI\PNP0D15`, eMMC `ACPI\QCOM24B
 |---|---|
 | `uefi/` | Our additions to [Mu-Silicium](https://github.com/Project-Silicium/Mu-Silicium), based on commit `afbb34f` |
 | `acpi/` | The ACPI tables and the script that makes them from the phone's device tree |
+| `driver/` | Our Windows touch driver, without the chip's program |
 | `tools/` | The fix for Windows' first setup |
 | `docs/` | Everything we learned |
 
@@ -164,7 +165,7 @@ If fastboot doesn't see the phone on Windows, see step 2 of [Unlocking and rooti
 
 ### ACPI tables
 
-`build_acpi.py` makes APIC, FACP, GTDT, PPTT and the two DSDT sources from the device tree. `DSDT_eMMC.asl` is the one in use. `DSDT_NoStorage.asl` hides the eMMC from Windows, so start with that one.
+`build_acpi.py` makes APIC, FACP, GTDT, PPTT and the two DSDT sources from the device tree. `DSDT_Touch.asl` is the one in use: `DSDT_eMMC.asl` plus the touch chip, added by hand. `DSDT_NoStorage.asl` hides the eMMC from Windows, so start with that one.
 
 ## Patches to the phone's own drivers
 
@@ -179,9 +180,8 @@ Offsets are into the extracted `.efi` files.
 
 ## Next steps
 
-1. A touch driver for Windows.
-2. Charging and buttons in Windows.
-3. Start without the USB stick, and later without a PC.
+1. Charging, battery level and buttons in Windows.
+2. Start without the USB stick, and later without a PC.
 
 ## Credits
 

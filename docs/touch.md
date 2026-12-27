@@ -1,6 +1,6 @@
 # Touch
 
-**Works in our UEFI since test27:** it draws dots under your fingers. Windows doesn't have a driver yet.
+**Works in Windows 11 since test28, with our own driver.** Before that, test27 drew dots under your fingers in our UEFI.
 
 - **Chip:** FocalTech FT8725, ID `87 25`. The device tree also lists an FT8726 on I2C, which looks like a leftover.
 - **Connection:** SPI, mode 0. GPIO 0 is MISO, 1 MOSI, 2 clock, 3 chip select, 12 reset, 13 interrupt.
@@ -37,9 +37,27 @@ In a touch report, byte 1 holds the number of fingers. Each finger has 6 bytes, 
 
 Resetting the touch chip does not disturb the screen. According to another vendor's driver, resetting the screen also resets the touch chip.
 
-## Next: Windows
+## The Windows driver
 
-1. Check that the chip still answers once Windows takes over.
-2. A small driver that reads the chip and reports fingers through Microsoft's Virtual HID Framework.
+The source is in [`driver/`](../driver/). It is a small KMDF driver that does the same as our UEFI test:
 
-Qualcomm's own Windows drivers depend on a power driver we don't have. [nt36672c_win](https://github.com/degdag/nt36672c_win) and [nt36523_win](https://github.com/map220v/nt36523_win) are open source SPI touch drivers for other phones and tablets, and good references.
+1. `DSDT_Touch.asl` adds a device, `ACPI\AHLO0001`, with the registers of GPIO 0-13. The driver attaches to that.
+2. It resets the chip, loads the program and starts it.
+3. It reads the chip in a loop and reports up to 10 fingers through Microsoft's Virtual HID Framework (`vhf.sys`, part of Windows). To Windows it is a normal touchscreen.
+4. If the chip stops answering for about a second, the driver lifts all fingers and starts it again.
+
+It keeps reading all the time instead of waiting for the chip's interrupt. That is simple, but costs some CPU time and battery. Sleep isn't handled properly yet.
+
+`touch.cmd` installs it. On its own it uses a **pretend finger** that draws three squares, which tests Windows without the chip. `touch.cmd real` uses the chip.
+
+### What you need
+
+- **Test mode:** the driver is signed with our own certificate, so Windows needs `testsigning on`.
+- **An old start date on the certificate:** the phone's clock starts in 2024 in Windows, so a certificate made today isn't valid yet. Ours starts in 2020.
+- **`AhloTouchFw.h`:** the chip's program from the phone's own driver. It isn't in this repo. Don't publish a built driver either, because the program is inside it.
+
+### The driver that wouldn't load
+
+Our first, empty driver installed fine but didn't start: **code 39, status `C0000018`**. The linker, `lld-link`, sets the "terminal server aware" flag by default. After we turned it off with `/tsaware:no` the driver started. We changed the certificate date in the same build, but the first log already said the driver was installed anyway.
+
+[nt36672c_win](https://github.com/degdag/nt36672c_win) and [nt36523_win](https://github.com/map220v/nt36523_win) are open source SPI touch drivers for other phones and tablets, and good references.

@@ -1,0 +1,58 @@
+; Ahlo 1 touch driver
+[Version]
+Signature   = "$WINDOWS NT$"
+Class       = HIDClass
+ClassGuid   = {745a17a0-74d3-11d0-b6fe-00a0c90f57da}
+Provider    = %Provider%
+CatalogFile = ahlotouch.cat
+DriverVer   = 12/27/2026,1.1.0.0
+PnpLockdown = 1
+
+[DestinationDirs]
+DefaultDestDir = 13
+
+[SourceDisksNames]
+1 = %Disk%
+
+[SourceDisksFiles]
+ahlotouch.sys = 1
+
+[Manufacturer]
+%Provider% = Ahlo,NTarm64.10.0...22000
+
+[Ahlo.NTarm64.10.0...22000]
+%Device% = AhloTouch, ACPI\AHLO0001
+
+[AhloTouch.NT]
+CopyFiles = AhloTouch.Files
+
+[AhloTouch.Files]
+ahlotouch.sys
+
+[AhloTouch.NT.HW]
+AddReg = AhloTouch.Vhf
+
+[AhloTouch.Vhf]
+; Microsoft's Virtual HID Framework makes the touchscreen Windows sees
+HKR,, "LowerFilters", 0x00010000, "vhf"
+
+[AhloTouch.NT.Services]
+AddService = AhloTouch, 0x00000002, AhloTouch.Service
+
+[AhloTouch.Service]
+DisplayName   = %Device%
+ServiceType   = 1
+StartType     = 3
+ErrorControl  = 1
+ServiceBinary = %13%\ahlotouch.sys
+
+[AhloTouch.NT.Wdf]
+KmdfService = AhloTouch, AhloTouch.Wdf
+
+[AhloTouch.Wdf]
+KmdfLibraryVersion = 1.33
+
+[Strings]
+Provider = "Ahlo 1 port"
+Disk     = "Ahlo 1 touch driver"
+Device   = "Ahlo 1 touchscreen"
