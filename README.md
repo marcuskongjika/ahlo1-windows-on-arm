@@ -6,7 +6,7 @@ We looked for an existing Windows or UEFI port for this chip (Qualcomm SM4450) a
 
 **This is a log of one person's experiment, not an install guide.** There are no ready-made images here. Copying these steps onto another phone can brick it.
 
-## Status (2026-12-26)
+## Status (2026-12-27)
 
 | Part | State |
 |---|---|
@@ -16,7 +16,7 @@ We looked for an existing Windows or UEFI port for this chip (Qualcomm SM4450) a
 | Internal storage (eMMC) in Windows | Works, in slow mode |
 | Windows PE | Works |
 | Windows 11 Pro on the eMMC | **Works. Reached the desktop on 26 December 2026** |
-| Touch | [Researched](docs/touch.md), nothing built yet |
+| Touch | [Works in our UEFI](docs/touch.md). The Windows driver is next |
 | Charging, buttons in Windows | Not started |
 | Wi-Fi, GPU, sound, modem | Not started |
 
@@ -91,7 +91,7 @@ This phone has no `init_boot`, so Magisk goes in `boot`. `vbmeta` could stay sto
 - [Memory map](docs/memory-map.md): the crash when Windows first started
 - [Storage](docs/storage.md): making Windows see the eMMC, and partition table warnings
 - [Windows](docs/windows.md): the install, and the setup error
-- [Touch](docs/touch.md): research and plan
+- [Touch](docs/touch.md): how the chip works, and the plan for Windows
 - [Test history](docs/test-history.md): all 23 builds, including the wrong turns
 
 ## Safety rules
@@ -156,6 +156,8 @@ python build_uefi.py -d cav -r DEBUG
 fastboot boot <image>
 ```
 
+The touch test also needs `AhloTouchFw.h` next to `BootManager.c`: the chip's program from the phone's own touch driver, as `STATIC CONST UINT8 mTpFw[58516]`.
+
 DEBUG builds print their log on the phone's screen. Release builds print nothing early on.
 
 If fastboot doesn't see the phone on Windows, see step 2 of [Unlocking and rooting](#unlocking-and-rooting-august-2026).
@@ -177,7 +179,7 @@ Offsets are into the extracted `.efi` files.
 
 ## Next steps
 
-1. Touch, starting with a test in the UEFI.
+1. A touch driver for Windows.
 2. Charging and buttons in Windows.
 3. Start without the USB stick, and later without a PC.
 

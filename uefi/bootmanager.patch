@@ -1,5 +1,5 @@
 diff --git a/Silicon/Silicium/SiliciumPkg/Library/BootManagerLib/BootManager.c b/Silicon/Silicium/SiliciumPkg/Library/BootManagerLib/BootManager.c
-index 077ebd9..766ee3f 100644
+index 077ebd9..ce04c78 100644
 --- a/Silicon/Silicium/SiliciumPkg/Library/BootManagerLib/BootManager.c
 +++ b/Silicon/Silicium/SiliciumPkg/Library/BootManagerLib/BootManager.c
 @@ -18,6 +18,16 @@
@@ -19,7 +19,7 @@ index 077ebd9..766ee3f 100644
  
  #include <Configuration/BootDevices.h>
  
-@@ -34,6 +44,851 @@ STATIC UINTN YPos = 0;
+@@ -34,6 +44,1279 @@ STATIC UINTN YPos = 0;
  //
  STATIC CONST CHAR8 *ComboMessage = "[Volume Up] Boot Manager";
  
@@ -446,7 +446,7 @@ index 077ebd9..766ee3f 100644
 +    if (EFI_ERROR (gBS->HandleProtocol (Handles[i], &gEfiSimpleFileSystemProtocolGuid, (VOID **)&Fs)) || EFI_ERROR (Fs->OpenVolume (Fs, &Root))) {
 +      continue;
 +    }
-+    if (!EFI_ERROR (Root->Open (Root, &File, L"\\sources\\boot_setup_original.wim", EFI_FILE_MODE_READ, 0))) {
++    if (!EFI_ERROR (Root->Open (Root, &File, L"\\sources\\setup_original.wim", EFI_FILE_MODE_READ, 0))) {
 +      File->Close (File);
 +      if (!EFI_ERROR (Root->Open (Root, &File, L"\\ahlo_log", EFI_FILE_MODE_READ | EFI_FILE_MODE_WRITE | EFI_FILE_MODE_CREATE, EFI_FILE_DIRECTORY))) {
 +        File->Close (File);
@@ -525,6 +525,427 @@ index 077ebd9..766ee3f 100644
 +  return Type;
 +}
 +
++//
++// Ahlo 1 touch, step 1: only reads the pin registers. 0-3 SPI, 12 touch reset, 13 touch signal, 92 screen reset.
++// Kept apart from mReport: AhloReadyToBoot only runs the storage part while mReport is still empty.
++//
++STATIC CONST UINT8 mTouchPins[] = { 0, 1, 2, 3, 12, 13, 92 };
++STATIC UINT32      mTouchCfg[ARRAY_SIZE (mTouchPins)];
++STATIC UINT32      mTouchIo[ARRAY_SIZE (mTouchPins)][2];
++STATIC BOOLEAN     mTouchRead = FALSE;
++
++STATIC BOOLEAN
++AhloTouchLook ()
++{
++  STATIC CONST CHAR16 *Pull[] = { L"none", L"down", L"keep", L"up" };
++  BOOLEAN              Sane   = TRUE;
++
++  Print (L"\nTOUCH: reading the pins...\n");
++  for (UINTN r = 0; r < 2; r++) {
++    for (UINTN i = 0; i < ARRAY_SIZE (mTouchPins); i++) {
++      UINTN Base = 0x0F100000 + (UINTN)mTouchPins[i] * 0x1000;
++
++      mTouchCfg[i]   = MmioRead32 (Base);
++      mTouchIo[i][r] = MmioRead32 (Base + 4);
++    }
++    gBS->Stall (100000);
++  }
++  mTouchRead = TRUE;
++  for (UINTN i = 0; i < ARRAY_SIZE (mTouchPins); i++) {
++    UINT32 Cfg  = mTouchCfg[i];
++    UINT32 Func = (Cfg >> 2) & 0xF;
++
++    Print (L"pin %2d: level %d func %d %s pull %s\n", mTouchPins[i], mTouchIo[i][1] & 1, Func, (Cfg & BIT9) ? L"out" : L"in ", Pull[Cfg & 3]);
++    // Function 0 is plain GPIO, 1 is the SPI block (only pins 0-3)
++    if (Cfg == 0xFFFFFFFF || Func > 1 || (Func == 1 && mTouchPins[i] > 3)) {
++      Sane = FALSE;
++    }
++    if (mTouchPins[i] == 92 && ((Cfg & BIT9) == 0 || (mTouchIo[i][1] & 1) == 0)) {
++      Sane = FALSE;
++    }
++  }
++  Print (L"TOUCH PINS: %s\n", Sane ? L"LOOK RIGHT" : L"LOOK ODD");
++  gBS->Stall (2000000);
++  return Sane;
++}
++
++//
++// Ahlo 1 touch, step 2: SPI by hand over the pins (mode 0, MSB first), reset the chip and read its boot ID.
++// Only pins 0-3 and 12 are written, and 0-3 get their old settings back afterwards. 12 stays high, so the chip stays on.
++//
++#define AHLO_PIN(n)  (0x0F100000 + (UINTN)(n) * 0x1000)
++#define TP_MISO      0
++#define TP_MOSI      1
++#define TP_CLK       2
++#define TP_CS        3
++#define TP_RESET     12
++
++STATIC CONST UINT8 mTpPins[] = { TP_MISO, TP_MOSI, TP_CLK, TP_CS, TP_RESET };
++STATIC CHAR8       mTpResult[160];
++
++STATIC VOID
++TpSet (IN UINTN Pin, IN BOOLEAN High)
++{
++  MmioWrite32 (AHLO_PIN (Pin) + 4, High ? BIT1 : 0);
++  // Read back, so the write has reached the pin before the delay starts
++  MmioRead32 (AHLO_PIN (Pin) + 4);
++}
++
++STATIC BOOLEAN
++TpGet (IN UINTN Pin)
++{
++  return (MmioRead32 (AHLO_PIN (Pin) + 4) & BIT0) != 0;
++}
++
++STATIC UINT8
++TpByte (IN UINT8 Out)
++{
++  UINT8 In = 0;
++
++  for (UINTN b = 0; b < 8; b++) {
++    TpSet (TP_MOSI, (Out & 0x80) != 0);
++    Out <<= 1;
++    gBS->Stall (1);
++    TpSet (TP_CLK, TRUE);
++    In = (UINT8)((In << 1) | (TpGet (TP_MISO) ? 1 : 0));
++    gBS->Stall (1);
++    TpSet (TP_CLK, FALSE);
++  }
++  return In;
++}
++
++STATIC VOID
++TpTransfer (IN CONST UINT8 *Tx, OUT UINT8 *Rx, IN UINTN Length)
++{
++  TpSet (TP_CS, FALSE);
++  gBS->Stall (2);
++  for (UINTN i = 0; i < Length; i++) {
++    Rx[i] = TpByte (Tx[i]);
++  }
++  gBS->Stall (2);
++  TpSet (TP_CS, TRUE);
++  gBS->Stall (200);
++}
++
++STATIC UINT16
++TpCrc (IN CONST UINT8 *Data, IN UINTN Length)
++{
++  UINT16 Crc = 0xFFFF;
++
++  for (UINTN i = 0; i < Length; i++) {
++    Crc ^= Data[i];
++    for (UINTN b = 0; b < 8; b++) {
++      Crc = (Crc & 1) ? (UINT16)((Crc >> 1) ^ 0x8408) : (UINT16)(Crc >> 1);
++    }
++  }
++  return Crc;
++}
++
++STATIC BOOLEAN
++TpFollows (IN UINTN Pin)
++{
++  BOOLEAN Low;
++  BOOLEAN High;
++
++  TpSet (Pin, FALSE);
++  gBS->Stall (20);
++  Low = TpGet (Pin);
++  TpSet (Pin, TRUE);
++  gBS->Stall (20);
++  High = TpGet (Pin);
++  return !Low && High;
++}
++
++//
++// Ahlo 1 touch, steps 3 and 4: load the chip's program into its RAM (it forgets it at every reset), check
++// both checksums, start it and draw a dot for every finger. Nothing is stored on the chip.
++// mTpFw comes from the phone's own touch driver and is not part of the public sources.
++//
++#include "AhloTouchFw.h"
++
++#define TP_PRAM_LENGTH 53648
++#define TP_DRAM_LENGTH 4868
++#define TP_REPORT      62
++
++STATIC CHAR8 mTpRun[200];
++
++STATIC UINT64
++TpMs ()
++{
++  UINT64 Count;
++  UINT64 Hz;
++
++  __asm__ volatile ("isb\n mrs %0, cntvct_el0\n mrs %1, cntfrq_el0" : "=r" (Count), "=r" (Hz));
++  return Count / (Hz / 1000);
++}
++
++STATIC VOID
++TpWrite (IN UINT8 Command, IN CONST UINT8 *Data, IN UINT32 Length)
++{
++  TpSet (TP_CS, FALSE);
++  gBS->Stall (2);
++  TpByte (Command);
++  TpByte (0);
++  TpByte ((UINT8)(Length >> 8));
++  TpByte ((UINT8)Length);
++  if (Length != 0) {
++    TpByte (0);
++    TpByte (0);
++    TpByte (0);
++    for (UINT32 i = 0; i < Length; i++) {
++      TpByte (Data[i]);
++    }
++  }
++  gBS->Stall (2);
++  TpSet (TP_CS, TRUE);
++  gBS->Stall (200);
++}
++
++STATIC BOOLEAN
++TpRead (IN UINT8 Command, OUT UINT8 *Data, IN UINT32 Length)
++{
++  UINT8  Status[4];
++  UINT8  Low;
++  UINT8  High;
++  UINT16 Crc;
++
++  for (UINTN Try = 0; Try < 3; Try++) {
++    TpSet (TP_CS, FALSE);
++    gBS->Stall (2);
++    Status[0] = TpByte (Command);
++    Status[1] = TpByte (0xA0);
++    Status[2] = TpByte ((UINT8)(Length >> 8));
++    Status[3] = TpByte ((UINT8)Length);
++    TpByte (0);
++    TpByte (0);
++    TpByte (0);
++    for (UINT32 i = 0; i < Length; i++) {
++      Data[i] = TpByte (0);
++    }
++    Low  = TpByte (0);
++    High = TpByte (0);
++    gBS->Stall (2);
++    TpSet (TP_CS, TRUE);
++    gBS->Stall (200);
++    Crc = TpCrc (Data, Length);
++    if ((Status[3] & 0xA0) == 0 && Low == (Crc & 0xFF) && High == (Crc >> 8)) {
++      return TRUE;
++    }
++  }
++  return FALSE;
++}
++
++STATIC VOID
++TpLoad (IN UINT32 Address, IN CONST UINT8 *Data, IN UINT32 Length)
++{
++  while (Length != 0) {
++    UINT32 Part  = MIN (Length, 32752);
++    UINT8  At[3] = { (UINT8)(Address >> 16), (UINT8)(Address >> 8), (UINT8)Address };
++
++    TpWrite (0xAD, At, 3);
++    TpWrite (0xAE, Data, Part);
++    Address += Part;
++    Data    += Part;
++    Length  -= Part;
++  }
++}
++
++STATIC UINT32
++TpChecksum (IN UINT32 Length)
++{
++  UINT8 Range[6] = { 0, 0, 0, (UINT8)(Length >> 16), (UINT8)(Length >> 8), (UINT8)Length };
++  UINT8 Value[2] = { 0, 0 };
++
++  TpWrite (0xCC, Range, 6);
++  gBS->Stall (4000);
++  for (UINTN i = 0; i < 100; i++) {
++    if (TpRead (0xCE, Value, 1) && Value[0] == 0xA5) {
++      return TpRead (0xCD, Value, 2) ? (UINT32)((Value[0] << 8) | Value[1]) : 0x10000;
++    }
++    gBS->Stall (2000);
++  }
++  return 0x20000;
++}
++
++STATIC VOID
++AhloTouchRun ()
++{
++  STATIC CONST UINT32           Color[] = { 0x0000FF00, 0x00FF4040, 0x0040A0FF, 0x00FFFF00, 0x00FF40FF };
++  EFI_GRAPHICS_OUTPUT_PROTOCOL *Gop     = NULL;
++  UINT32                        Width   = 0;
++  UINT32                        Height  = 0;
++  UINT32                        Sum1;
++  UINT32                        Sum2;
++  UINT64                        Start   = TpMs ();
++  UINT64                        Now;
++  UINT8                         B[TP_REPORT];
++  UINT32                        MinX = 0xFFFF, MaxX = 0, MinY = 0xFFFF, MaxY = 0;
++  UINT32                        Reads = 0, Bad = 0, Points = 0, Fingers = 0, IrqLow = 0;
++
++  Print (L"\nTOUCH: loading the chip's program...\n");
++  TpLoad (0, mTpFw, TP_PRAM_LENGTH);
++  Sum1 = TpChecksum (TP_PRAM_LENGTH);
++  TpLoad (0xD00000, mTpFw + TP_PRAM_LENGTH, TP_DRAM_LENGTH);
++  Sum2 = TpChecksum (TP_DRAM_LENGTH);
++  Print (L"TOUCH PROGRAM: %04x %04x %s (%ld ms)\n", Sum1, Sum2, (Sum1 == 0xCC8C && Sum2 == 0x6398) ? L"OK" : L"WRONG", TpMs () - Start);
++  AsciiSPrint (mTpRun, sizeof (mTpRun), "program %04x %04x, not started", Sum1, Sum2);
++  if (Sum1 != 0xCC8C || Sum2 != 0x6398) {
++    gBS->Stall (10000000);
++    return;
++  }
++
++  TpWrite (0x08, NULL, 0);
++  gBS->Stall (10000);
++  B[0] = 0;
++  for (UINTN i = 0; i < 20 && B[0] != 0x87; i++) {
++    if (!TpRead (0xA3, B, 1)) {
++      B[0] = 0;
++    }
++    gBS->Stall (50000);
++  }
++  Print (L"TOUCH START: %02x %s\n", B[0], B[0] == 0x87 ? L"OK" : L"NO");
++  AsciiSPrint (mTpRun, sizeof (mTpRun), "program %04x %04x, start %02x", Sum1, Sum2, B[0]);
++  if (B[0] != 0x87) {
++    gBS->Stall (10000000);
++    return;
++  }
++  gBS->Stall (2000000);
++
++  if (!EFI_ERROR (gBS->LocateProtocol (&gEfiGraphicsOutputProtocolGuid, NULL, (VOID **)&Gop))) {
++    Width  = Gop->Mode->Info->HorizontalResolution;
++    Height = Gop->Mode->Info->VerticalResolution;
++  }
++  gST->ConOut->ClearScreen (gST->ConOut);
++  Print (L"\n\n\n\n=== TOUCH THE SCREEN ===\n\nDraw something, go to all four corners,\nand try two fingers.\nIt goes on after 40 seconds, or with Volume Down.\n");
++
++  Start = TpMs ();
++  do {
++    Now = TpMs ();
++    if ((MmioRead32 (AHLO_PIN (13) + 4) & BIT0) == 0) {
++      IrqLow++;
++    }
++    Reads++;
++    if (!TpRead (0x01, B, TP_REPORT)) {
++      Bad++;
++    } else if (!(B[1] == 0xFF && B[2] == 0xFF && B[3] == 0xFF) && !(B[1] == 0xEF && B[2] == 0xEF && B[3] == 0xEF) && (B[1] >> 4) == 0) {
++      UINT32 Down = 0;
++
++      for (UINT32 i = 0; i < 10; i++) {
++        UINT8 *P  = &B[2 + 6 * i];
++        UINT32 Id = P[2] >> 4;
++        UINT32 X  = ((UINT32)(P[0] & 0xF) << 8) | P[1];
++        UINT32 Y  = ((UINT32)(P[2] & 0xF) << 8) | P[3];
++
++        if (Id >= 10) {
++          break;
++        }
++        // 0 = down, 2 = still there, 1 = lifted. An empty slot has no fingers in the count
++        if ((B[1] & 0xF) == 0 || ((P[0] >> 6) != 0 && (P[0] >> 6) != 2)) {
++          continue;
++        }
++        Down++;
++        Points++;
++        MinX = MIN (MinX, X);
++        MaxX = MAX (MaxX, X);
++        MinY = MIN (MinY, Y);
++        MaxY = MAX (MaxY, Y);
++        if (X < 1080 && Y < 2408 && Width > 20 && Height > 20) {
++          UINT32 Sx = X * Width / 1080;
++          UINT32 Sy = Y * Height / 2408;
++
++          AhloFill (MIN (Sx < 8 ? 0 : Sx - 8, Width - 16), MIN (Sy < 8 ? 0 : Sy - 8, Height - 16), 16, 16, Color[Id % ARRAY_SIZE (Color)]);
++        }
++      }
++      Fingers = MAX (Fingers, Down);
++    }
++    gBS->Stall (4000);
++  } while (Now - Start < 40000 && ((Reads & 15) != 0 || !AhloWaitVolumeDown (0)));
++
++  Now = TpMs () - Start;
++  AsciiSPrint (mTpRun, sizeof (mTpRun), "%d dots, %d fingers, x %d-%d y %d-%d, %d reads in %ld ms, %d bad, irq low %d", Points, Fingers, Points ? MinX : 0, MaxX, Points ? MinY : 0, MaxY, Reads, Now, Bad, IrqLow);
++  gST->ConOut->ClearScreen (gST->ConOut);
++  Print (L"\n\n\n\nTOUCH: %a\n", mTpRun);
++  gBS->Stall (12000000);
++}
++
++STATIC VOID
++AhloTouchId ()
++{
++  STATIC CONST UINT8 Enter[4]   = { 0x55, 0, 0, 0 };
++  STATIC CONST UINT8 ReadId[11] = { 0x90, 0xA0, 0, 2, 0, 0, 0, 0, 0, 0, 0 };
++  UINT32             Cfg[ARRAY_SIZE (mTpPins)];
++  UINT32             Io[ARRAY_SIZE (mTpPins)];
++  UINT8              Rx[11];
++  BOOLEAN            Found = FALSE;
++
++  for (UINTN i = 0; i < ARRAY_SIZE (mTpPins); i++) {
++    Cfg[i] = MmioRead32 (AHLO_PIN (mTpPins[i]));
++    Io[i]  = MmioRead32 (AHLO_PIN (mTpPins[i]) + 4);
++    if ((Cfg[i] & BIT11) != 0 && (Cfg[i] & BIT12) == 0) {
++      AsciiSPrint (mTpResult, sizeof (mTpResult), "pin %d belongs to another processor (%08x), nothing written", mTpPins[i], Cfg[i]);
++      Print (L"TOUCH ID: %a\n", mTpResult);
++      gBS->Stall (8000000);
++      return;
++    }
++  }
++
++  Print (L"\nTOUCH: resetting the chip, watch if the screen blinks...\n");
++  gBS->Stall (2000000);
++
++  // Levels first, then direction, so no pin jumps. Bits 10 and up stay as they are
++  for (UINTN i = 0; i < ARRAY_SIZE (mTpPins); i++) {
++    UINTN  Pin  = mTpPins[i];
++    UINT32 Keep = Cfg[i] & ~(UINT32)0x3FF;
++
++    if (Pin == TP_MISO) {
++      MmioWrite32 (AHLO_PIN (Pin), Keep | (2 << 6) | 1);
++    } else {
++      TpSet (Pin, Pin == TP_CS || Pin == TP_RESET);
++      MmioWrite32 (AHLO_PIN (Pin), Keep | BIT9 | (2 << 6));
++    }
++  }
++  gBS->Stall (1000);
++
++  // CS stays high while the clock is tested, so the chip ignores it
++  if (!TpFollows (TP_CLK) || !TpFollows (TP_MOSI)) {
++    AsciiSPrint (mTpResult, sizeof (mTpResult), "pins do not follow our writes");
++  } else {
++    TpSet (TP_CLK, FALSE);
++    TpSet (TP_MOSI, FALSE);
++    for (UINTN Try = 1; Try <= 3 && !Found; Try++) {
++      UINT16 Crc;
++
++      TpSet (TP_RESET, FALSE);
++      gBS->Stall (10000);
++      TpSet (TP_RESET, TRUE);
++      gBS->Stall (8000);
++      TpTransfer (Enter, Rx, sizeof (Enter));
++      gBS->Stall (12000);
++      TpTransfer (ReadId, Rx, sizeof (ReadId));
++      Crc   = TpCrc (&Rx[7], 2);
++      Found = Rx[7] == 0x87 && Rx[8] == 0x25 && (Rx[3] & 0xA0) == 0 && Rx[9] == (Crc & 0xFF) && Rx[10] == (Crc >> 8);
++      AsciiSPrint (mTpResult, sizeof (mTpResult), "%02x %02x %a (try %d, status %02x, crc %02x %02x want %02x %02x)", Rx[7], Rx[8], Found ? "YES" : "NO", Try, Rx[3], Rx[9], Rx[10], Crc & 0xFF, Crc >> 8);
++    }
++  }
++
++  Print (L"\nTOUCH ID: %a\n", mTpResult);
++  if (Found) {
++    AhloTouchRun ();
++  }
++
++  for (UINTN i = 0; i < ARRAY_SIZE (mTpPins); i++) {
++    // Reset stays released, whatever it was before
++    if (mTpPins[i] == TP_RESET) {
++      continue;
++    }
++    MmioWrite32 (AHLO_PIN (mTpPins[i]), Cfg[i]);
++    MmioWrite32 (AHLO_PIN (mTpPins[i]) + 4, Io[i] & BIT1);
++  }
++  if (!Found) {
++    gBS->Stall (10000000);
++  }
++}
++
 +STATIC VOID
 +AhloStorageReport ()
 +{
@@ -536,7 +957,11 @@ index 077ebd9..766ee3f 100644
 +  EFI_PHYSICAL_ADDRESS   Page;
 +  UINT32                 Idr0;
 +
-+  AhloReport ("AHLO v18 storage report\r\n");
++  AhloReport ("AHLO v21 storage report\r\n");
++  for (UINTN i = 0; mTouchRead && i < ARRAY_SIZE (mTouchPins); i++) {
++    AhloReport ("touch pin %d cfg %08x io %08x %08x\r\n", mTouchPins[i], mTouchCfg[i], mTouchIo[i][0], mTouchIo[i][1]);
++  }
++  AhloReport ("touch id: %a\r\ntouch run: %a\r\n", mTpResult, mTpRun);
 +  if (!EFI_ERROR (gBS->LocateHandleBuffer (ByProtocol, &gEfiBlockIoProtocolGuid, NULL, &Count, &Handles)) && !EFI_ERROR (gBS->AllocatePages (AllocateAnyPages, EfiBootServicesData, 4, &Page))) {
 +    for (UINTN i = 0; i < Count; i++) {
 +      if (EFI_ERROR (gBS->HandleProtocol (Handles[i], &gEfiBlockIoProtocolGuid, (VOID **)&Bio))) {
@@ -825,7 +1250,7 @@ index 077ebd9..766ee3f 100644
 +  UINTN       Clear     = 0;
 +
 +  gST->ConOut->ClearScreen (gST->ConOut);
-+  Print (L"\n\n\n\n=== AHLO USB HOST v18 eMMC ===\n\nUnplug the PC, then plug in the hub. It starts by itself.\n(Volume Down = skip, USB stays off)\n\n");
++  Print (L"\n\n\n\n=== AHLO USB HOST v21 eMMC ===\n\nUnplug the PC, then plug in the hub. It starts by itself.\n(Volume Down = skip, USB stays off)\n\n");
 +
 +  // Wait until nothing has fed the port for one second
 +  for (UINTN i = 0; i < 1200 && Clear < 10; i++) {
@@ -863,6 +1288,9 @@ index 077ebd9..766ee3f 100644
 +  AhloTestRam ();
 +  AhloCheckRam ();
 +  AhloInstallMarkers ();
++  if (AhloTouchLook ()) {
++    AhloTouchId ();
++  }
 +  Print (L"\n%s\n", mLast.Devices != 0 ? L"USB READY. Keep the hub in until Android is back up." : L"No USB devices found.");
 +  gBS->Stall (4000000);
 +  return TRUE;
@@ -871,7 +1299,7 @@ index 077ebd9..766ee3f 100644
  VOID
  EFIAPI
  PlatformBootManagerBeforeConsole ()
-@@ -56,8 +911,7 @@ PlatformBootManagerBeforeConsole ()
+@@ -56,8 +1339,7 @@ PlatformBootManagerBeforeConsole ()
    // Execute Secondary Before Console
    DeviceBootManagerBeforeConsole (NULL, NULL);
  
@@ -881,7 +1309,7 @@ index 077ebd9..766ee3f 100644
  }
  
  VOID
-@@ -158,6 +1012,11 @@ PlatformBootManagerPriorityBoot (IN OUT UINT16 **BootNext)
+@@ -158,6 +1440,11 @@ PlatformBootManagerPriorityBoot (IN OUT UINT16 **BootNext)
  
    // Get Boot Manager Flag
    BootManagerFlag = EnterBootManager ();
