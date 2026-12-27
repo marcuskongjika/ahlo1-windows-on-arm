@@ -39,9 +39,9 @@ Builds up to test32 were started with `fastboot boot`. Later ones came from the 
 | 34 | Puts Android's recovery back. **First start from the Android app.** Windows runs, but USB is dead. The same build works with `fastboot boot` |
 | 35 | Turns on the USB supplies, on a wrong theory. Still no USB, but the log now goes to the phone |
 | 36 | USB driver set to host mode before its first start. Its port timer changed it back |
-| 37 | Set and started in one step. **USB works from the Android app. Current public build** |
+| 37 | Set and started in one step. **USB works from the Android app** |
 | Wi-Fi 1 to 6 | From the first look to online, all from the UEFI. The second one froze once. See [wifi.md](wifi.md#how-we-got-there) |
-| win1 | test37 plus the Wi-Fi start for Windows. **Wi-Fi works in Windows.** Not on the releases page yet |
+| win1 | test37 plus the Wi-Fi start for Windows. **Wi-Fi works in Windows,** also from the Android app. **Current public build** |
 
 With test23:
 

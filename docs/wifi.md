@@ -30,14 +30,14 @@ Each step was one short start with `fastboot boot`. Nothing was flashed.
 | Windows, as a pretend wired card | Failed with `0xC0000033`, a mistake in how we created the card. Then **online**, about 9 Mbit/s |
 | Windows, as a real Wi-Fi card | **The Wi-Fi menu works.** About 8 Mbit/s |
 | Faster rates | **87 and 81 Mbit/s down, 39 up** |
+| Starting with Windows | **Works.** `wifi` is run once, after that a startup task does it |
 
-The last step added the fast rates (HT and VHT, up to 80 MHz wide) and a better choice of access point. Before that, the driver took the first one Windows offered, a weak one on 2.4 GHz.
+The speed step added the fast rates (HT and VHT, up to 80 MHz wide) and a better choice of access point. Before that, the driver took the first one Windows offered, a weak one on 2.4 GHz.
 
 The phone has one antenna, so 433 Mbit/s is the most it can do on paper. In the test every fast frame came in at the top rate and none were dropped, so the radio link isn't the limit. We haven't measured what is.
 
 ## Limits
 
-- **Starting by itself with Windows is built, but not confirmed on the phone yet.** Until then it is started with `wifi` in an admin cmd.
 - The driver can take over the Wi-Fi processor once per start of the phone.
 - Not tested: WPA3, sleep, long use and range.
 - Radar channels are only listened to.
@@ -52,7 +52,7 @@ The phone has one antenna, so 433 Mbit/s is the most it can do on paper. In the 
 
 ## Building it
 
-**Not in this repo:** the Wi-Fi firmware and the board files. They belong to Qualcomm and the phone's maker. Our UEFI doesn't contain them either, it reads them from the phone's own storage at every start. The newest image on the releases page, test37, doesn't start the Wi-Fi yet.
+**Not in this repo:** the Wi-Fi firmware and the board files. They belong to Qualcomm and the phone's maker. Our UEFI doesn't contain them either, it reads them from the phone's own storage at every start. The newest image on the releases page, win1, is this one.
 
 **UEFI**
 
@@ -68,7 +68,7 @@ Set `WDK`, `SDK` and `MSVC` as explained in `wifi_driver/build.sh` and run it. T
 
 | Command | Does |
 |---|---|
-| `wifi` | Installs and starts it |
+| `wifi` | Installs and starts it, and sets it to start with Windows |
 | `wifi slow`, `wifi fast` | Old rates only, or the fast ones (default) |
 | `wifi manual`, `wifi auto` | Automatic start off or on |
 | `wifi log` | Saves the logs |

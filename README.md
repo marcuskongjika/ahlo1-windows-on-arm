@@ -20,7 +20,7 @@ It starts from Android with [one tap](docs/reboot-app.md). Restarting brings And
 | [Battery level](docs/power.md) | Works |
 | [Charging](docs/power.md#charging) | Works, with our own driver. Not tested for long yet |
 | [Internal storage](docs/storage.md) | Works, in slow mode |
-| [Wi-Fi](docs/wifi.md) | Works, with our own driver and the normal Wi-Fi menu. Up to 87 Mbit/s down. Starting by itself is built, not confirmed yet |
+| [Wi-Fi](docs/wifi.md) | Works, with our own driver and the normal Wi-Fi menu. Up to 87 Mbit/s down, and it starts by itself |
 | [Buttons](docs/buttons.md) | Work, as keyboard keys |
 | Speaker | Next |
 | Headphone jack, GPU, Bluetooth, sleep, modem | Not started |
@@ -52,7 +52,7 @@ It starts from Android with [one tap](docs/reboot-app.md). Restarting brings And
 | [Memory map](docs/memory-map.md) | The first crash, and getting 1 GB back |
 | [Test history](docs/test-history.md) | Every build, including the wrong turns |
 
-Built images are on the [releases page](https://github.com/marcuskongjika/ahlo1-windows-on-arm/releases). The newest one there is test37, which doesn't start the [Wi-Fi](docs/wifi.md) yet.
+Built images are on the [releases page](https://github.com/marcuskongjika/ahlo1-windows-on-arm/releases). The newest one is win1, with the [Wi-Fi](docs/wifi.md) start.
 
 ## Next
 
