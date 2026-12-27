@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 DefinitionBlock ("", "DSDT", 2, "QCOM  ", "SM4450  ", 1)
 {
     Scope (\_SB)

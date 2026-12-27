@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // FocalTech FT8725 over hand-switched pins, plus the touch report for Windows.
 // Shared by the driver and the test on the PC. Needs TP_RD, TP_WR, TP_STALL (us) and TP_SLEEP (ms, true = stop).
 #define TP_MISO  0

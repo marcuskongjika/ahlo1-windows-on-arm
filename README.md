@@ -1,5 +1,7 @@
 # Windows on ARM on the Bell Ahlo 1
 
+![Windows 11 running on the Bell Ahlo 1, with Notepad and Task Manager open](docs/images/windows11.jpg)
+
 Christmas 2026 project: get Windows 11 ARM64 running on a Bell Ahlo 1 phone, for fun. It is allowed to be slow.
 
 We looked for an existing Windows or UEFI port for this chip (Qualcomm SM4450) and didn't find one. That was not an exhaustive search.
@@ -192,6 +194,10 @@ Offsets are into the extracted `.efi` files.
 
 ## Credits
 
-Built on [Mu-Silicium](https://github.com/Project-Silicium/Mu-Silicium) by Project Silicium. The files in `uefi/` keep its BSD-2-Clause-Patent license.
+Built on [Mu-Silicium](https://github.com/Project-Silicium/Mu-Silicium) by Project Silicium.
 
-The touch chip's program, and the phone's own drivers and device tree inside the UEFI image, belong to their makers.
+## License
+
+- **Our own work is under [MPL-2.0](LICENSE):** the drivers, ACPI tables, scripts and docs. You can use and change it, but if you share a changed version, those files have to stay open under the same license.
+- **`uefi/` keeps Mu-Silicium's license,** BSD-2-Clause, see [`uefi/LICENSE`](uefi/LICENSE). Files marked BSD-2-Clause-Patent keep that one.
+- **Not ours to license:** `driver/AhloTouchFw.h` (the touch chip's program), and the phone's own drivers and device tree inside the UEFI image. They belong to their makers.

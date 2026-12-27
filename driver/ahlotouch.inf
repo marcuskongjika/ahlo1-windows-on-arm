@@ -1,3 +1,4 @@
+; SPDX-License-Identifier: MPL-2.0
 ; Ahlo 1 touch driver
 [Version]
 Signature   = "$WINDOWS NT$"

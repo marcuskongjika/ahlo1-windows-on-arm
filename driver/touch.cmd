@@ -1,4 +1,5 @@
 @echo off
+rem SPDX-License-Identifier: MPL-2.0
 setlocal
 rem Installs the Ahlo 1 touch driver on the phone. Run as admin.
 rem "touch" = pretend finger, "touch real" = the real touch chip

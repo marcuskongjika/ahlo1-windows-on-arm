@@ -1,4 +1,5 @@
 @echo off
+rem SPDX-License-Identifier: MPL-2.0
 setlocal
 rem Installs the Ahlo 1 USB-C port driver on the phone. Run as admin.
 rem "port" = install, "port log" = save what happened to the SanDisk, "port off" = switch it off

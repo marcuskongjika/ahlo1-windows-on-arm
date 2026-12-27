@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // Ahlo 1 USB-C port driver for Windows on ARM.
 // Turns the port's 5 V output off when the hub is unplugged, so a charger can be plugged in, and on again for a hub.
 // Everything else about charging is left to the charging chip.

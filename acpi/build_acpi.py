@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MPL-2.0
 """Generate minimal SM4450 (Ravelin) ACPI tables from the Ahlo 1 stock device tree.
 usage: python -I build_acpi.py ravelin.dtb outdir [reference_GTDT.dsl]"""
 import struct, sys, re, os

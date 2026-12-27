@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // When to switch the USB-C port's 5 V output. Shared by the driver and the test on the PC.
 // Needs PT_RD (block, register, value*) = 1 when it worked, and PT_WR (value) for the 5 V switch.
 #define PT_ATTACHED 0x01   // 150B: something is plugged in

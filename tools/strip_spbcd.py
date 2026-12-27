@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MPL-2.0
 """Remove the "update the boot files" step (Sysprep-SpBcd) from Windows' first-setup list.
 usage: python strip_spbcd.py Specialize.xml Specialize_new.xml
 The input is Windows\\System32\\Sysprep\\ActionFiles\\Specialize.xml from your own Windows image."""

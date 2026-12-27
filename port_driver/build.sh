@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: MPL-2.0
 # Builds ahloport.sys with clang and lld on Linux or WSL.
 # WDK and SDK: the unpacked "c" folders of the Microsoft.Windows.WDK.ARM64 and Microsoft.Windows.SDK.CPP packages
 # MSVC: the include folder of Visual Studio's C++ tools

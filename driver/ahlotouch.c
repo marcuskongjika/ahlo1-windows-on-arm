@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // Ahlo 1 touchscreen driver for Windows on ARM.
 // Mode 1: a pretend finger draws three squares, to test Windows' side. Mode 2: the real touch chip.
 #include <ntddk.h>
