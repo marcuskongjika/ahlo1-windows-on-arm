@@ -4,7 +4,7 @@ Christmas 2026 project: get Windows 11 ARM64 running on a Bell Ahlo 1 phone, for
 
 We looked for an existing Windows or UEFI port for this chip (Qualcomm SM4450) and didn't find one. That was not an exhaustive search.
 
-**This is a log of one person's experiment, not an install guide.** There are no ready-made images here. Copying these steps onto another phone can brick it.
+**This is a log of one person's experiment, not an install guide.** The [UEFI image](https://github.com/marcuskongjika/ahlo1-windows-on-arm/releases) was only ever started on one phone. Using it, or copying these steps, on another phone can brick it.
 
 ## Status (27 December 2026)
 
@@ -106,7 +106,7 @@ This phone has no `init_boot`, so Magisk goes in `boot`. `vbmeta` could stay sto
 - Never switch USB to host mode, or turn on the port's 5 V output, while a PC or charger is attached.
 - The phone can't charge and power USB devices at the same time. In Windows, unplug the hub and wait 5 seconds before plugging in a charger, and never plug one in while Windows is frozen.
 - After a test, keep the hub in until Android is fully up. The charging chip may keep its settings through a restart.
-- Never publish partition backups (they hold IMEI and calibration data), device tree dumps or built images. The images contain the phone's boot arguments.
+- Never publish partition backups: they hold IMEI and calibration data. Built images contain the phone's device tree and boot arguments, so check those for your serial number first.
 
 ## The phone
 
@@ -144,12 +144,14 @@ IDs that Windows' built-in drivers match: USB `ACPI\PNP0D15`, eMMC `ACPI\QCOM24B
 |---|---|
 | `uefi/` | Our additions to [Mu-Silicium](https://github.com/Project-Silicium/Mu-Silicium), based on commit `afbb34f` |
 | `acpi/` | The ACPI tables and the script that makes them from the phone's device tree |
-| `driver/` | Our Windows touch driver |
+| `driver/` | Our Windows touch driver, with the chip's program |
 | `port_driver/` | Our Windows driver for the USB-C port, needed for charging |
 | `tools/` | The fix for Windows' first setup |
 | `docs/` | Everything we learned |
 
-Not included: the phone's own UEFI drivers, its device tree, touch firmware, Windows files and built images. The UEFI won't build without the phone's drivers and device tree.
+The built UEFI is on the [releases page](https://github.com/marcuskongjika/ahlo1-windows-on-arm/releases). Start it with `fastboot boot`, **never flash it.**
+
+Not included: the phone's own UEFI drivers and device tree as separate files, partition backups and Windows files. The UEFI won't build without the phone's drivers and device tree.
 
 ### Building the UEFI
 
@@ -161,7 +163,7 @@ python build_uefi.py -d cav -r DEBUG
 fastboot boot <image>
 ```
 
-The touch test also needs `AhloTouchFw.h` next to `BootManager.c`: the chip's program from the phone's own touch driver, as `STATIC CONST UINT8 mTpFw[58516]`.
+The touch test also needs `driver/AhloTouchFw.h`, copied next to `BootManager.c`.
 
 DEBUG builds print their log on the phone's screen. Release builds print nothing early on.
 
@@ -191,3 +193,5 @@ Offsets are into the extracted `.efi` files.
 ## Credits
 
 Built on [Mu-Silicium](https://github.com/Project-Silicium/Mu-Silicium) by Project Silicium. The files in `uefi/` keep its BSD-2-Clause-Patent license.
+
+The touch chip's program, and the phone's own drivers and device tree inside the UEFI image, belong to their makers.

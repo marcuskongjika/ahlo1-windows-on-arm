@@ -5,7 +5,7 @@
 - **Chip:** FocalTech FT8725, ID `87 25`. The device tree also lists an FT8726 on I2C, which looks like a leftover.
 - **Connection:** SPI, mode 0. GPIO 0 is MISO, 1 MOSI, 2 clock, 3 chip select, 12 reset, 13 interrupt.
 - **Pin registers:** `0x0F100000 + pin * 0x1000`, with the level at `+4` (bit 0 in, bit 1 out).
-- **Program:** the chip needs a 58,516-byte program after every reset. Android's driver carries it. It belongs to the vendor, so it isn't in this repo.
+- **Program:** the chip needs a 58,516-byte program after every reset. Android's driver carries it. We took it from there: [`AhloTouchFw.h`](../driver/AhloTouchFw.h). It belongs to the vendor, not to us.
 
 We switch the pins by hand instead of using the phone's SPI controller. That is slower, but needs no clocks, DMA or Qualcomm drivers.
 
@@ -56,7 +56,7 @@ It keeps reading all the time instead of waiting for the chip's interrupt. That 
 
 - **Test mode:** the driver is signed with our own certificate, so Windows needs `testsigning on`.
 - **An old start date on the certificate:** the phone's clock starts in 2024 in Windows, so a certificate made today isn't valid yet. Ours starts in 2020.
-- **`AhloTouchFw.h`:** the chip's program from the phone's own driver. It isn't in this repo. Don't publish a built driver either, because the program is inside it.
+- **`AhloTouchFw.h`:** the chip's program, in `driver/`. It ends up inside the built driver.
 
 ### The driver that wouldn't load
 

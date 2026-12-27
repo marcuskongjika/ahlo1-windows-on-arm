@@ -2,7 +2,7 @@
 # Builds ahlotouch.sys with clang and lld on Linux or WSL.
 # WDK and SDK: the unpacked "c" folders of the Microsoft.Windows.WDK.ARM64 and Microsoft.Windows.SDK.CPP packages
 # MSVC: the include folder of Visual Studio's C++ tools
-# AhloTouchFw.h (the chip's program, see docs/touch.md) must be in this folder. It is not in the repo.
+# AhloTouchFw.h is the chip's program, see docs/touch.md
 : "${WDK:?}" "${SDK:?}" "${MSVC:?}"
 V=10.0.28000.0
 cd "$(dirname "$0")" || exit 1
