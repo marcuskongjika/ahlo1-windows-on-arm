@@ -1,0 +1,51 @@
+; Ahlo 1 port driver
+[Version]
+Signature   = "$WINDOWS NT$"
+Class       = System
+ClassGuid   = {4d36e97d-e325-11ce-bfc1-08002be10318}
+Provider    = %Provider%
+CatalogFile = ahloport.cat
+DriverVer   = 12/27/2026,1.0.0.0
+PnpLockdown = 1
+
+[DestinationDirs]
+DefaultDestDir = 13
+
+[SourceDisksNames]
+1 = %Disk%
+
+[SourceDisksFiles]
+ahloport.sys = 1
+
+[Manufacturer]
+%Provider% = Ahlo,NTarm64.10.0...22000
+
+[Ahlo.NTarm64.10.0...22000]
+%Device% = AhloPort, ACPI\AHLO0002
+
+[AhloPort.NT]
+CopyFiles = AhloPort.Files
+
+[AhloPort.Files]
+ahloport.sys
+
+[AhloPort.NT.Services]
+AddService = AhloPort, 0x00000002, AhloPort.Service
+
+[AhloPort.Service]
+DisplayName   = %Device%
+ServiceType   = 1
+StartType     = 3
+ErrorControl  = 1
+ServiceBinary = %13%\ahloport.sys
+
+[AhloPort.NT.Wdf]
+KmdfService = AhloPort, AhloPort.Wdf
+
+[AhloPort.Wdf]
+KmdfLibraryVersion = 1.33
+
+[Strings]
+Provider = "Ahlo 1 port"
+Disk     = "Ahlo 1 port driver"
+Device   = "Ahlo 1 USB-C port"

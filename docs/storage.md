@@ -34,7 +34,7 @@ The clock fix alone was not enough (test22). We didn't test the HS400 step witho
 
 ## Partitions
 
-Android's data partition was shrunk to 32 GB and the rest became a 74 GB Windows partition, using the last free entry in the partition table (104 of 104).
+Android's data partition was shrunk to 32 GB and the rest became a 74 GB Windows partition, using the last free entry in the partition table (104 of 104). Windows' boot files later went into the empty `modem_b`, see [windows.md](windows.md#moving-the-boot-files-to-the-phone).
 
 **Windows can rewrite this partition table.** On a virtual disk with the same layout, switching the disk offline or online made Windows move the table entries from sector 2 to sector 8. The phone's bootloader may not accept that. So:
 

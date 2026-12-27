@@ -79,6 +79,9 @@ AhloSaveStatus (const TP_STATUS *S)
   AhloSave (L"Points", S->Points);
   AhloSave (L"Reports", S->Reports);
   AhloSave (L"Restarts", S->Restarts);
+  AhloSave (L"Idle", S->Idle);
+  AhloSave (L"Lost", S->Lost);
+  AhloSave (L"Other", S->Other);
 }
 
 // Tells Windows where the fingers are, if anything is down or was just lifted
@@ -132,53 +135,60 @@ AhloFakeFinger (AHLO *A, TP_STATUS *S)
   }
 }
 
+// Starts the chip, and keeps trying with longer and longer breaks. FALSE = the driver has to stop.
+static BOOLEAN
+AhloBringUp (TP_STATUS *S)
+{
+  ULONG Wait = 500;
+
+  S->Misses = 0;
+  while (!TpBringUp (mTpFw, S)) {
+    AhloSaveStatus (S);
+    if (AhloSleep (Wait)) {
+      return FALSE;
+    }
+    Wait = min (Wait * 2, 30000);
+  }
+  AhloSaveStatus (S);
+  return TRUE;
+}
+
 static VOID
 AhloRealTouch (AHLO *A, TP_STATUS *S)
 {
   TP_CONTACT Now[TP_FINGERS]    = { 0 };
   TP_CONTACT Before[TP_FINGERS] = { 0 };
   ULONG      Saved[5];
-  ULONG      Failed = 0;
-  ULONG      Misses = 0;
-  ULONG      Told   = 0;
-  ULONGLONG  Next   = 0;
+  ULONG      Told = 0;
+  ULONGLONG  Next = 0;
 
   if (!TpPinsOn ((unsigned int *)Saved)) {
     return;
   }
-  while (!TpBringUp (mTpFw, S)) {
-    AhloSaveStatus (S);
-    if (++Failed >= 5 || AhloSleep (500)) {
-      goto Done;
-    }
-  }
-  AhloSaveStatus (S);
+  if (AhloBringUp (S)) {
+    while (!AhloSleep (8)) {
+      int Result = TpStep (Now, S);
 
-  while (!AhloSleep (8)) {
-    int Result = TpFingers (Now, S);
-
-    if (Result == 1) {
-      Misses = 0;
-      AhloSend (A, Now, Before, S);
-    } else if (Result == -1 || ++Misses >= 60) {
-      // No usable answer for about a second: lift all fingers and start the chip again
-      RtlZeroMemory (Now, sizeof (Now));
-      AhloSend (A, Now, Before, S);
-      Misses = 0;
-      if (++S->Restarts > 20 || !TpBringUp (mTpFw, S)) {
-        break;
+      if (Result == 1) {
+        AhloSend (A, Now, Before, S);
+      } else if (Result == -1) {
+        // Lift all fingers and start the chip again
+        RtlZeroMemory (Now, sizeof (Now));
+        AhloSend (A, Now, Before, S);
+        S->Restarts++;
+        if (AhloSleep (500) || !AhloBringUp (S)) {
+          break;
+        }
+      }
+      if (S->Points != Told && KeQueryInterruptTime () > Next) {
+        Told = S->Points;
+        Next = KeQueryInterruptTime () + 10 * 10000000ULL;
+        AhloSaveStatus (S);
       }
     }
-    if (S->Points != Told && KeQueryInterruptTime () > Next) {
-      Told = S->Points;
-      Next = KeQueryInterruptTime () + 10 * 10000000ULL;
-      AhloSaveStatus (S);
-    }
+    RtlZeroMemory (Now, sizeof (Now));
+    AhloSend (A, Now, Before, S);
   }
-  RtlZeroMemory (Now, sizeof (Now));
-  AhloSend (A, Now, Before, S);
-
-Done:
   TpPinsOff ((unsigned int *)Saved);
 }
 

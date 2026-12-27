@@ -24,7 +24,7 @@ Order that works:
 6. Write `0x1140 = 1` to turn on 5 V.
 7. Signal `UsbControllerInit` again. It now starts as host.
 
-A 200 ms timer turns the 5 V off and restores `0x1544 = 02` if the hub is unplugged. **This has not been tested**, and it stops running once an operating system takes over.
+A 200 ms timer turns the 5 V off and restores `0x1544 = 02` if the hub is unplugged. **This has not been tested**, and it stops running once an operating system takes over. In Windows, [our port driver](power.md#charging) does that job.
 
 ## Calls into the phone's drivers
 

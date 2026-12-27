@@ -6,7 +6,7 @@ We looked for an existing Windows or UEFI port for this chip (Qualcomm SM4450) a
 
 **This is a log of one person's experiment, not an install guide.** There are no ready-made images here. Copying these steps onto another phone can brick it.
 
-## Status (26 December 2026)
+## Status (27 December 2026)
 
 | Part | State |
 |---|---|
@@ -15,12 +15,14 @@ We looked for an existing Windows or UEFI port for this chip (Qualcomm SM4450) a
 | USB hub, keyboard, USB drive | Works, in the UEFI and in Windows |
 | Internal storage (eMMC) in Windows | Works, in slow mode |
 | Windows PE | Works |
-| Windows 11 Pro on the eMMC | **Works. Reached the desktop on 26 December 2026** |
+| Windows 11 Pro on the eMMC | **Works, without a USB stick.** Reached the desktop on 26 December 2026 |
 | Touch | **[Works in Windows](docs/touch.md)**, with our own driver |
-| Charging, buttons in Windows | Not started |
+| Battery level | **[Works in Windows](docs/power.md)** |
+| Charging | **[Works in Windows](docs/power.md#charging)**, with our own driver. Not tested for long yet |
+| Buttons in Windows | Not started |
 | Wi-Fi, GPU, sound, modem | Not started |
 
-Touch uses [our own driver](driver/). Everything else that works in Windows runs on Microsoft's built-in drivers.
+Touch and the USB-C port use our own drivers, in [`driver/`](driver/) and [`port_driver/`](port_driver/). Everything else that works in Windows runs on Microsoft's built-in drivers.
 
 ## Unlocking and rooting (August 2026)
 
@@ -79,9 +81,9 @@ This phone has no `init_boot`, so Magisk goes in `boot`. `vbmeta` could stay sto
 
 ## How it starts
 
-1. `fastboot boot` loads our UEFI into RAM. Nothing is flashed to a boot partition, so a restart brings Android back.
+1. `fastboot boot` loads our UEFI into RAM. It isn't flashed, so a restart brings Android back.
 2. The UEFI switches the USB-C port to host mode and shows a boot menu.
-3. It starts Windows' boot files from a USB stick.
+3. **Internal Storage** in that menu starts Windows' boot files, which we put in the [unused `modem_b` partition](docs/windows.md#moving-the-boot-files-to-the-phone).
 4. As Windows takes over, our UEFI fixes the storage controller. Coloured squares on the screen show each step.
 5. Windows runs from a 74 GB partition on the phone. Android keeps 32 GB.
 
@@ -92,6 +94,7 @@ This phone has no `init_boot`, so Magisk goes in `boot`. `vbmeta` could stay sto
 - [Storage](docs/storage.md): making Windows see the eMMC, and partition table warnings
 - [Windows](docs/windows.md): the install, and the setup error
 - [Touch](docs/touch.md): how the chip works, and our Windows driver
+- [Battery and charging](docs/power.md): reading the power chip, and one port for both the hub and a charger
 - [Test history](docs/test-history.md): all the builds, including the wrong turns
 
 ## Safety rules
@@ -99,9 +102,9 @@ This phone has no `init_boot`, so Magisk goes in `boot`. `vbmeta` could stay sto
 - **Slot B on this phone is empty.** Never run `fastboot set_active b`. It would probably brick the phone.
 - Never flash the `uefi` partition. It is the phone's own firmware.
 - We found no public firmware for this phone, so a bad write to internal storage may not be recoverable. Back up every partition first.
-- In the boot menu, avoid **Internal Storage**, **Mass Storage Mode** and **FFU Mode**.
+- In the boot menu, avoid **Mass Storage Mode** and **FFU Mode**. **Internal Storage** is only useful once Windows' boot files are on the phone.
 - Never switch USB to host mode, or turn on the port's 5 V output, while a PC or charger is attached.
-- The phone can't charge and power USB devices at the same time.
+- The phone can't charge and power USB devices at the same time. In Windows, unplug the hub and wait 5 seconds before plugging in a charger, and never plug one in while Windows is frozen.
 - After a test, keep the hub in until Android is fully up. The charging chip may keep its settings through a restart.
 - Never publish partition backups (they hold IMEI and calibration data), device tree dumps or built images. The images contain the phone's boot arguments.
 
@@ -141,7 +144,8 @@ IDs that Windows' built-in drivers match: USB `ACPI\PNP0D15`, eMMC `ACPI\QCOM24B
 |---|---|
 | `uefi/` | Our additions to [Mu-Silicium](https://github.com/Project-Silicium/Mu-Silicium), based on commit `afbb34f` |
 | `acpi/` | The ACPI tables and the script that makes them from the phone's device tree |
-| `driver/` | Our Windows touch driver, without the chip's program |
+| `driver/` | Our Windows touch driver |
+| `port_driver/` | Our Windows driver for the USB-C port, needed for charging |
 | `tools/` | The fix for Windows' first setup |
 | `docs/` | Everything we learned |
 
@@ -165,7 +169,7 @@ If fastboot doesn't see the phone on Windows, see step 2 of [Unlocking and rooti
 
 ### ACPI tables
 
-`build_acpi.py` makes APIC, FACP, GTDT, PPTT and the two DSDT sources from the device tree. `DSDT_Touch.asl` is the one in use: `DSDT_eMMC.asl` plus the touch chip, added by hand. `DSDT_NoStorage.asl` hides the eMMC from Windows, so start with that one.
+`build_acpi.py` makes APIC, FACP, GTDT, PPTT and the two DSDT sources from the device tree. `DSDT_Port.asl` is the one in use. It is `DSDT_eMMC.asl` plus the touch chip, the battery and the USB-C port, added by hand. `DSDT_Touch.asl` is the step before it, with only the touch chip. `DSDT_NoStorage.asl` hides the eMMC from Windows, so start with that one.
 
 ## Patches to the phone's own drivers
 
@@ -180,8 +184,9 @@ Offsets are into the extracted `.efi` files.
 
 ## Next steps
 
-1. Charging, battery level and buttons in Windows.
-2. Start without the USB stick, and later without a PC.
+1. Start Windows without a PC, with a "Reboot to Windows" button in Android.
+2. Buttons in Windows.
+3. Sleep, and using the touch chip's interrupt instead of reading it all the time.
 
 ## Credits
 

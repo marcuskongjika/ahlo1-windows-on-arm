@@ -1,6 +1,6 @@
 # Test history
 
-Every build was started with `fastboot boot`. None was flashed.
+Every build was started with `fastboot boot`. None was flashed. The only thing we flashed for this port is the partition with Windows' boot files, see [windows.md](windows.md#moving-the-boot-files-to-the-phone).
 
 | Test | Result |
 |---|---|
@@ -30,7 +30,10 @@ Every build was started with `fastboot boot`. None was flashed.
 | 25 | Touch pins read, they look right |
 | 26 | **The touch chip answers** with its ID, `87 25`. The screen doesn't blink when it resets |
 | 27 | **Touch works in our UEFI:** loads the chip's program and draws dots under your fingers |
-| 28 | Touch chip added to the ACPI tables. With our own driver, **touch works in Windows**. **Current build** |
+| 28 | Touch chip added to the ACPI tables. With our own driver, **touch works in Windows** |
+| 29 | Battery added to the ACPI tables. Works, but shows 20% instead of about 50% |
+| 30 | **Battery level right.** USB-C port device added for our charging driver. Boot logo removed. Windows freezes when the hub is unplugged |
+| 31 | Kept the USB PHY awake, on a wrong theory. Still froze, then `INACCESSIBLE_BOOT_DEVICE`. After moving the boot files to the phone, the same build **runs without the USB stick and charges**. **Current build** |
 
 With test23:
 

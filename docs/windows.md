@@ -1,6 +1,6 @@
 # Installing Windows 11
 
-Windows 11 Pro ARM64 (build 26300) is on the eMMC. Its boot files are on the USB stick, because the partition table has no free entry for an EFI partition.
+Windows 11 Pro ARM64 (build 26300) is on the eMMC. Its boot files were on the USB stick at first, because the partition table has no free entry for an EFI partition. Since 27 December they are [on the phone too](#moving-the-boot-files-to-the-phone).
 
 ## How it is installed
 
@@ -49,6 +49,28 @@ Two dead ends:
 - A failed setup can't simply be continued. It marks the install as broken, so we unpacked Windows again each time.
 
 Setup restarts the phone once on the way, which lands in Android. Start the UEFI again and it carries on.
+
+## Unplugging the USB stick froze Windows
+
+Windows itself was on the eMMC, but it froze as soon as the hub with the stick was unplugged. Some time later came a blue screen: `INACCESSIBLE_BOOT_DEVICE`.
+
+Windows does this on purpose. When a USB disk is in use for booting, `USBHUB3.SYS` registers it with the kernel (`ExRegisterBootDevice`). If it disappears, the kernel freezes everything, waits for it to come back, and then gives up. Our stick only held the boot files, but that was enough.
+
+We first blamed the USB controller going to sleep and built test31 around that. It changed nothing.
+
+## Moving the boot files to the phone
+
+The table has no free entry, but `modem_b` belongs to the unused slot B, is 300 MB, and was completely empty in our backup. So the boot files went in there, and the partition table stayed as it was:
+
+1. Copy the boot files from the stick: `efi`, `boot` and `bootmgr.efi`, about 43 MB. Leave out the Windows PE image.
+2. Put them in a FAT32 image of exactly 314,572,800 bytes, with 16230400 as its number of hidden sectors (where `modem_b` starts).
+3. Check that the phone is on slot A and that `fastboot getvar partition-size:modem_b` says `0x12C00000`.
+4. `fastboot flash modem_b <image>`
+5. Start our UEFI and pick **Internal Storage**. It starts the first disk that isn't USB and has `EFI\BOOT\BOOTAA64.EFI`. In our backup, no other partition mentioned that file.
+
+Windows then started without the stick and kept running when the hub was unplugged. The Windows PE entry in the menu still needs the stick.
+
+To undo it, flash 300 MB of zeros to `modem_b`. **Check that your own `modem_b` is empty first,** and never switch to slot B.
 
 ## Good to know
 

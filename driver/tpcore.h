@@ -32,6 +32,10 @@ typedef struct {
   unsigned int Points;
   unsigned int Reports;
   unsigned int Restarts;
+  unsigned int Idle;     // "just started, no touch yet" answers
+  unsigned int Lost;     // times the chip said its program is gone
+  unsigned int Other;    // last answer type we do not know
+  unsigned int Misses;   // bad readings in a row
 } TP_STATUS;
 
 static void TpSet (int Pin, int High)
@@ -260,7 +264,8 @@ static int TpBringUp (const unsigned char *Fw, TP_STATUS *S)
   return 0;
 }
 
-// One reading. 1 = Now is valid, 0 = nothing usable, -1 = the chip lost its program.
+// One reading. 1 = Now is valid, 2 = the chip is fine but this is not about fingers,
+// 0 = bad reading, -1 = the chip lost its program.
 static int TpFingers (TP_CONTACT *Now, TP_STATUS *S)
 {
   unsigned char B[TP_REPORT];
@@ -275,10 +280,17 @@ static int TpFingers (TP_CONTACT *Now, TP_STATUS *S)
     return 0;
   }
   if (B[1] == 0xEF && B[2] == 0xEF && B[3] == 0xEF) {
+    S->Lost++;
     return -1;
   }
+  // All FF with a good CRC: the program runs, but nobody has touched the screen since it started
+  if (B[1] == 0xFF && B[2] == 0xFF && B[3] == 0xFF) {
+    S->Idle++;
+    return 1;
+  }
   if ((B[1] >> 4) != 0) {
-    return 0;
+    S->Other = B[1];
+    return 2;
   }
   if ((B[1] & 0xF) == 0) {
     return 1;
@@ -301,6 +313,19 @@ static int TpFingers (TP_CONTACT *Now, TP_STATUS *S)
     }
   }
   return 1;
+}
+
+// One round of the driver's loop. 1 = report Now, 0 = nothing to report, -1 = start the chip again.
+static int TpStep (TP_CONTACT *Now, TP_STATUS *S)
+{
+  int Result = TpFingers (Now, S);
+
+  if (Result == 0) {
+    // About a second of bad readings in a row
+    return ++S->Misses >= 60 ? -1 : 0;
+  }
+  S->Misses = 0;
+  return Result == 2 ? 0 : Result;
 }
 
 // ---- What Windows sees: a 10 finger touchscreen, 68 x 152 mm ----

@@ -41,10 +41,12 @@ Resetting the touch chip does not disturb the screen. According to another vendo
 
 The source is in [`driver/`](../driver/). It is a small KMDF driver that does the same as our UEFI test:
 
-1. `DSDT_Touch.asl` adds a device, `ACPI\AHLO0001`, with the registers of GPIO 0-13. The driver attaches to that.
+1. `DSDT_Touch.asl`, and `DSDT_Port.asl` after it, adds a device, `ACPI\AHLO0001`, with the registers of GPIO 0-13. The driver attaches to that.
 2. It resets the chip, loads the program and starts it.
 3. It reads the chip in a loop and reports up to 10 fingers through Microsoft's Virtual HID Framework (`vhf.sys`, part of Windows). To Windows it is a normal touchscreen.
-4. If the chip stops answering for about a second, the driver lifts all fingers and starts it again.
+4. If the chip gives only bad answers for about a second, the driver lifts all fingers and starts it again. If that fails, it keeps trying with longer and longer breaks.
+
+**An answer of only `FF` with a good CRC is fine.** It means nobody has touched the screen since the chip started. Our driver 1.1 took that for a dead chip, kept restarting it and would have given up in the end. Version 1.2 fixes that: in its log were 671 of those answers, no bad ones and no restarts. If the bytes are `EF`, the chip has lost its program.
 
 It keeps reading all the time instead of waiting for the chip's interrupt. That is simple, but costs some CPU time and battery. Sleep isn't handled properly yet.
 
