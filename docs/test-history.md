@@ -25,10 +25,11 @@ Every build was started with `fastboot boot`. None was flashed.
 | 20 | Our UEFI reads the eMMC fine and saves its own log to the USB stick |
 | 21 | SMMU switched off for the eMMC. No change: it was already off |
 | 22 | Storage clock slowed from 384 to 192 MHz. Still no eMMC |
-| 23 | HS400 mode cleared too. First a crash, then with Windows' fast modes off: **eMMC visible in Windows.** Still the current build |
+| 23 | HS400 mode cleared too. First a crash, then with Windows' fast modes off: **eMMC visible in Windows** |
+| 24 | 1 GB of RAM freed: Windows now has 3.2 GB instead of 2.2. **Current build** |
 
 With test23:
 
 - Read test passed: 0 wrong partitions.
 - Phone repartitioned, Windows 11 Pro installed to the eMMC.
-- **The full Windows started from the eMMC.** Its first setup failed at one step, see [windows.md](windows.md).
+- **The full Windows started from the eMMC.** Its first setup failed twice, then finished and reached the **desktop**, see [windows.md](windows.md).
