@@ -25,7 +25,7 @@ Windows wants to update its boot files, but can't find the partition it was star
 
 [`tools/strip_spbcd.py`](../tools/strip_spbcd.py) removes it from the setup list. The new file has to replace the original before the first start. `robocopy /B` can overwrite it, although it belongs to TrustedInstaller.
 
-**Not proven yet:** the reinstall with this change is in progress.
+**Not proven yet:** Windows is reinstalled with this change, but the first setup hasn't run again.
 
 ## Good to know
 
