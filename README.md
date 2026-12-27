@@ -52,7 +52,7 @@ It starts from Android with [one tap](docs/reboot-app.md). Restarting brings And
 | [Memory map](docs/memory-map.md) | The first crash, and getting 1 GB back |
 | [Test history](docs/test-history.md) | Every build, including the wrong turns |
 
-Built images are on the [releases page](https://github.com/marcuskongjika/ahlo1-windows-on-arm/releases). The newest one is win1, with the [Wi-Fi](docs/wifi.md) start.
+Built images and signed drivers are on the [releases page](https://github.com/marcuskongjika/ahlo1-windows-on-arm/releases). The newest one is win1, with the [Wi-Fi](docs/wifi.md) start.
 
 ## Next
 

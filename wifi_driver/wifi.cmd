@@ -9,6 +9,7 @@ if /i not "%PROCESSOR_ARCHITECTURE%"=="ARM64" echo ===== This is only for the ph
 net session >nul 2>&1
 if errorlevel 1 echo ===== Run this from an admin cmd. Nothing was changed. =====& goto :eof
 set P=%~dp0
+if not exist "%P%devcon.exe" echo ===== devcon.exe is missing. Copy the ARM64 one from the Windows Driver Kit next to this file. Nothing was changed. =====& goto :eof
 set KEY=HKLM\SOFTWARE\AhloWifi
 set LD=%~d0\ahlo_log
 set DRV=C:\ahlo_log\wifi_driver.txt

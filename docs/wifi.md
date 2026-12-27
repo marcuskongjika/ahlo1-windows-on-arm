@@ -64,7 +64,7 @@ The phone has one antenna, so 433 Mbit/s is the most it can do on paper. In the 
 
 **Driver**
 
-Set `WDK`, `SDK` and `MSVC` as explained in `wifi_driver/build.sh` and run it. Then sign it like the [touch driver](touch.md#what-you-need). `wifi.cmd` installs it and needs `devcon.exe` from the WDK next to it.
+A signed one is on the [releases page](https://github.com/marcuskongjika/ahlo1-windows-on-arm/releases). To build it, set `WDK`, `SDK` and `MSVC` as explained in `wifi_driver/build.sh` and run it. Then sign it like the [touch driver](touch.md#what-you-need). `wifi.cmd` installs it and needs `devcon.exe` from the WDK next to it.
 
 | Command | Does |
 |---|---|
