@@ -15,15 +15,15 @@ It starts from Android with [one tap](docs/reboot-app.md). Restarting brings And
 | [Our own UEFI](docs/building.md) | Works |
 | [Windows 11 Pro on the phone's storage](docs/windows.md) | Works, no USB stick needed |
 | [Reboot to Windows from Android](docs/reboot-app.md) | Works, no PC needed |
-| [USB hub and keyboard](docs/usb.md) | Works |
+| [USB hub and keyboard](docs/usb.md) | Works, also after unplugging and plugging back in |
 | [Touch](docs/touch.md) | Works, with our own driver |
 | [Battery level](docs/power.md) | Works |
 | [Charging](docs/power.md#charging) | Works, with our own driver. Not tested for long yet |
 | [Internal storage](docs/storage.md) | Works, in slow mode |
 | [Wi-Fi](docs/wifi.md) | Works, with our own driver and the normal Wi-Fi menu. Up to 87 Mbit/s down, and it starts by itself |
-| [Buttons](docs/buttons.md) | Work, as keyboard keys |
-| Speaker | Next |
-| Headphone jack, GPU, Bluetooth, sleep, modem | Not started |
+| [Speaker](docs/speaker.md) | Works, with our own driver, and it starts by itself |
+| [Buttons](docs/buttons.md) | Work: power is the Windows key, volume changes the volume |
+| Everything else | See [Up next](#up-next) |
 
 ## How it starts
 
@@ -48,15 +48,44 @@ It starts from Android with [one tap](docs/reboot-app.md). Restarting brings And
 | [Touch](docs/touch.md) | How the chip works, and our driver |
 | [Battery and charging](docs/power.md) | One port for both a hub and a charger |
 | [Wi-Fi](docs/wifi.md) | Starting the radio from our UEFI, and our driver |
-| [Buttons](docs/buttons.md) | Power and volume as keyboard keys |
+| [Speaker](docs/speaker.md) | Starting the audio processor, the amplifier, and our driver |
+| [Buttons](docs/buttons.md) | What the power and volume buttons do |
 | [Memory map](docs/memory-map.md) | The first crash, and getting 1 GB back |
 | [Test history](docs/test-history.md) | Every build, including the wrong turns |
 
-Built images and signed drivers are on the [releases page](https://github.com/marcuskongjika/ahlo1-windows-on-arm/releases). The newest one is win1, with the [Wi-Fi](docs/wifi.md) start.
+Built images and signed drivers are on the [releases page](https://github.com/marcuskongjika/ahlo1-windows-on-arm/releases). The newest one is win1, with the [Wi-Fi](docs/wifi.md) start. It doesn't have the [speaker](docs/speaker.md) or the volume buttons yet.
 
-## Next
+## Up next
 
-The speaker. It needs the phone's audio processor first, then the amplifier. The headphone jack comes after that.
+None of this has been started, unless it says so.
+
+**Sound**
+- Headphone jack. It has its own chip (WCD937x)
+- Microphones
+- Bluetooth, for sound and everything else
+
+**Screen**
+- Graphics (GPU). Windows draws everything with the processor now
+- Brightness
+- Refresh rate above what the UEFI sets
+- Turning the screen off, and sleep. The power button can't do either yet
+- Automatic rotation, and the other sensors
+
+**Phone things**
+- Modem: mobile data, calls and texts
+- GPS
+- Cameras and flash
+- Vibration and the notification light
+- Fingerprint reader and NFC. Both are in the phone's device tree, we haven't checked more than that
+
+**Making what works better**
+- Storage in fast mode. It runs in slow mode now
+- Wi-Fi speed. The radio can do more than the 87 Mbit/s we get
+- Real speaker protection, like Android has
+- A charging symbol that also shows when the battery is nearly full
+- The clock. It is wrong after a start until Windows gets the time from the internet
+- Connecting Windows to a PC over USB. The port only works for hubs and chargers now
+- Measuring charging speed and battery life
 
 ## Credits and license
 

@@ -42,6 +42,12 @@ Builds up to test32 were started with `fastboot boot`. Later ones came from the 
 | 37 | Set and started in one step. **USB works from the Android app** |
 | Wi-Fi 1 to 6 | From the first look to online, all from the UEFI. The second one froze once. See [wifi.md](wifi.md#how-we-got-there) |
 | win1 | test37 plus the Wi-Fi start for Windows. **Wi-Fi works in Windows,** also from the Android app. **Current public build** |
+| Sound 1 to 3 | From starting the audio processor to the first beeps, all from the UEFI. The first one crashed when it shut the processor down again. See [speaker.md](speaker.md#how-we-got-there) |
+| Sound 4 | The Windows driver's core, run in the UEFI. Played twice next to a running Wi-Fi processor |
+| snd1-1 | win1 plus the sound start for Windows. **Music in Windows** |
+| snd1-3 | For the louder driver. The hub doesn't come back after unplugging it |
+| Sound 5 | Read the supplies of the USB port. The audio processor turns one of them on |
+| snd1-4 | Keeps the USB supplies on. **Speaker, Wi-Fi, hub and charging work together,** also from the Android app. Not public yet |
 
 With test23:
 

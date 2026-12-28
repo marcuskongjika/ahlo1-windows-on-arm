@@ -2,7 +2,7 @@
 
 **Both work in Windows since 27 December 2026.** The battery level comes from our ACPI table. Charging is done by the phone's own charging chip, with a [small driver](../port_driver/) of ours to free the port for a charger.
 
-In Android, another processor in the chip (the ADSP) looks after the battery. It doesn't run in Windows, so we read the PMI632 power chip directly.
+In Android, another processor in the chip (the ADSP) looks after the battery. It didn't run in Windows at first, so we read the PMI632 power chip directly. Since the [speaker](speaker.md#the-audio-processor-also-runs-the-usb-c-port) works it does run, and then it also sets up the charging chip and switches the 5 V. The battery level still comes from our table.
 
 ## Reading the PMI632 without a driver
 
@@ -39,7 +39,7 @@ Limits:
 
 ## Charging
 
-The charging chip was already set up when Windows started, and we don't change its settings:
+The charging chip was already set up when Windows started, and we don't change its settings. Without the audio processor they are:
 
 | Register | Value | Meaning |
 |---|---|---|
@@ -59,7 +59,7 @@ The problem was the port. The phone has one USB-C port, and our UEFI makes it fe
 
 The 5 V switch (`0x1140`) is the only hardware setting it ever changes. It also reads the [buttons](buttons.md). It attaches to `ACPI\AHLO0002` from `DSDT_Port.asl`. `port.cmd` installs it, and the signing notes in [touch.md](touch.md#what-you-need) apply here too.
 
-**Result:** with the hub pulled out and a wall charger plugged in, Windows showed the charging symbol and the battery went from 40% to 41% within a few minutes, with Windows running. We haven't measured the speed, charged to full, or tried plugging the hub back in yet.
+**Result:** with the hub pulled out and a wall charger plugged in, Windows showed the charging symbol and the battery went from 40% to 41% within a few minutes, with Windows running. Plugging the hub back in works too, and so does charging with the speaker driver running. We haven't measured the speed or charged from empty to full yet.
 
 Unplug the hub and wait 5 seconds before you plug in a charger. **If Windows is frozen, don't plug one in:** the driver isn't running then, so the 5 V may still be on.
 

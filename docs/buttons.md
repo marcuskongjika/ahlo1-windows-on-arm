@@ -1,14 +1,14 @@
 # Buttons
 
-The power and volume buttons work in Windows. They are part of the [USB-C port driver](power.md#charging), which shows Windows a small keyboard:
+The power and volume buttons work in Windows. They are part of the [USB-C port driver](power.md#charging), which shows Windows a small keyboard with volume controls:
 
-| Button | Key |
+| Button | What it does |
 |---|---|
 | Power | Windows key |
-| Volume up | Page Up |
-| Volume down | Page Down |
+| Volume up | Volume up |
+| Volume down | Volume down |
 
-There is no sound yet, so the volume buttons scroll instead. The power button never turns the phone off or puts it to sleep from Windows.
+Until the [speaker](speaker.md) worked, the volume buttons were Page Up and Page Down. **The driver in this repo and on the releases page still does that.** The power button never turns the phone off or puts it to sleep from Windows.
 
 Volume up is a normal pin (GPIO 53). Power and volume down come from the PMK8350 power chip, block `0x1300`. The driver reads all three about every 20 ms. A button that was already held when the driver started is ignored until it is let go.
 

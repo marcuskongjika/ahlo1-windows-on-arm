@@ -12,6 +12,8 @@
 | Android | Daybreak 2.0 (Android 16), kernel 5.10.205 |
 | Main power chip | PM6450 (SPMI slave 1) |
 | Charging / USB-C chip | PMI632 (SPMI slave 2) |
+| Speaker amplifier | Awinic, ID `0x2113`, I2C address `0x34` |
+| Headphone chip | WCD937x |
 
 ## Useful addresses
 
