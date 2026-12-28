@@ -52,7 +52,7 @@ The phone has one antenna, so 433 Mbit/s is the most it can do on paper. In the 
 
 ## Building it
 
-**Not in this repo:** the Wi-Fi firmware and the board files. They belong to Qualcomm and the phone's maker. Our UEFI doesn't contain them either, it reads them from the phone's own storage at every start. The newest image on the releases page, win1, is this one.
+**Not in this repo:** the Wi-Fi firmware and the board files. They belong to Qualcomm and the phone's maker. Our UEFI doesn't contain them either, it reads them from the phone's own storage at every start. The win1 image on the releases page is this one. The newer snd1-4 adds the [speaker](speaker.md).
 
 **UEFI**
 

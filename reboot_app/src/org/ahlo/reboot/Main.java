@@ -10,7 +10,7 @@ import java.io.*;
 
 /** One button: borrows the recovery partition and restarts into Windows. The work is in assets/win.sh. */
 public class Main extends Activity {
-    private static final String HASH = "a7f4f3a386551362b95a494ee171b1609d528194d14a6d48ea5232b6598e9fc2";
+    private static final String HASH = "1c9b008112d1855e60afe0cec04e5174af9292d9920db3ac3e56c94436c3b052";
     private TextView text;
     private Button go, back;
     private boolean busy;

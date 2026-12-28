@@ -3,13 +3,19 @@
 #define KEY_POWER   0x01
 #define KEY_DOWN    0x02
 #define KEY_UP      0x04
-#define KEY_REPORT  4
+#define KEY_REPORT  4        // report 1, the keyboard
+#define VOL_REPORT  2        // report 2, the volume, right behind it
+#define KEY_BOTH    (KEY_REPORT + VOL_REPORT)
 
-// A small keyboard: report 1 = modifier keys, then two keys
+// A small keyboard: report 1 = modifier keys, then two keys (not used). And media controls: report 2 = volume up, volume down
 static const unsigned char KeyDescriptor[] = {
   0x05, 0x01, 0x09, 0x06, 0xA1, 0x01, 0x85, 0x01,
   0x05, 0x07, 0x19, 0xE0, 0x29, 0xE7, 0x15, 0x00, 0x25, 0x01, 0x75, 0x01, 0x95, 0x08, 0x81, 0x02,
   0x19, 0x00, 0x29, 0x65, 0x15, 0x00, 0x25, 0x65, 0x75, 0x08, 0x95, 0x02, 0x81, 0x00,
+  0xC0,
+  0x05, 0x0C, 0x09, 0x01, 0xA1, 0x01, 0x85, 0x02,
+  0x15, 0x00, 0x25, 0x01, 0x09, 0xE9, 0x09, 0xEA, 0x75, 0x01, 0x95, 0x02, 0x81, 0x02,
+  0x75, 0x06, 0x95, 0x01, 0x81, 0x03,
   0xC0
 };
 
@@ -25,14 +31,17 @@ static void KeyMakeReport (unsigned char Down, unsigned char *Report)
 {
   Report[0] = 1;
   Report[1] = (Down & KEY_POWER) ? 0x08 : 0;   // Windows key
-  Report[2] = (Down & KEY_UP)    ? 0x4B : 0;   // Page Up
-  Report[3] = (Down & KEY_DOWN)  ? 0x4E : 0;   // Page Down
+  Report[2] = 0;
+  Report[3] = 0;
+  Report[4] = 2;
+  Report[5] = ((Down & KEY_UP) ? 1 : 0) | ((Down & KEY_DOWN) ? 2 : 0);
 }
 
-// Runs about every 20 ms with the buttons that are down. 1 = Report has to be sent
+// Runs about every 20 ms with the buttons that are down. What has to be sent: 1 = the keyboard report, 2 = the volume report
 static int KeyStep (KEY_STATE *S, unsigned char Now, unsigned char *Report)
 {
   unsigned char Down;
+  int           Send;
 
   if (!S->Begun) {
     S->Begun  = 1;
@@ -52,7 +61,8 @@ static int KeyStep (KEY_STATE *S, unsigned char Now, unsigned char *Report)
   if ((Down & ~S->Down) != 0) {
     S->Presses++;
   }
+  Send = (((Down ^ S->Down) & KEY_POWER) ? 1 : 0) | (((Down ^ S->Down) & (KEY_UP | KEY_DOWN)) ? 2 : 0);
   S->Down = Down;
   KeyMakeReport (Down, Report);
-  return 1;
+  return Send;
 }

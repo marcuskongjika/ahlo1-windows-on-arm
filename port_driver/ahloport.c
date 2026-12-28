@@ -160,22 +160,31 @@ AhloEvent (AHLO *A, const PT_STATE *S, ULONG Seconds)
 }
 
 static VOID
-AhloSendKeys (AHLO *A, UCHAR *Report)
+AhloSendKeys (AHLO *A, UCHAR *Report, int Send)
 {
   HID_XFER_PACKET Packet;
 
-  Packet.reportBuffer    = Report;
-  Packet.reportBufferLen = KEY_REPORT;
-  Packet.reportId        = Report[0];
-  (VOID)VhfReadReportSubmit (A->Vhf, &Packet);
+  if ((Send & 1) != 0) {
+    Packet.reportBuffer    = Report;
+    Packet.reportBufferLen = KEY_REPORT;
+    Packet.reportId        = Report[0];
+    (VOID)VhfReadReportSubmit (A->Vhf, &Packet);
+  }
+  if ((Send & 2) != 0) {
+    Packet.reportBuffer    = Report + KEY_REPORT;
+    Packet.reportBufferLen = VOL_REPORT;
+    Packet.reportId        = Report[KEY_REPORT];
+    (VOID)VhfReadReportSubmit (A->Vhf, &Packet);
+  }
 }
 
 static VOID
 AhloButtons (AHLO *A, KEY_STATE *K)
 {
-  UCHAR Report[KEY_REPORT];
+  UCHAR Report[KEY_BOTH];
   UCHAR Status;
   UCHAR Now = 0;
+  int   Send;
 
   if (!A->VhfOn) {
     return;
@@ -187,8 +196,9 @@ AhloButtons (AHLO *A, KEY_STATE *K)
   if (A->Pin != NULL && (READ_REGISTER_ULONG ((volatile ULONG *)(A->Pin + 4)) & 1) == 0) {
     Now |= KEY_UP;
   }
-  if (KeyStep (K, Now, Report)) {
-    AhloSendKeys (A, Report);
+  Send = KeyStep (K, Now, Report);
+  if (Send != 0) {
+    AhloSendKeys (A, Report, Send);
     AhloSaveNumber (L"Presses", K->Presses);
     if (K->Down != 0) {
       AhloSaveNumber (L"LastButton", K->Down);
@@ -234,10 +244,10 @@ AhloThread (_In_ PVOID Context)
   }
   AhloSaveNumber (L"Errors", S.Errors);
   if (K.Down != 0) {
-    UCHAR Report[KEY_REPORT];
+    UCHAR Report[KEY_BOTH];
 
     KeyMakeReport (0, Report);
-    AhloSendKeys (A, Report);
+    AhloSendKeys (A, Report, 3);
   }
   PsTerminateSystemThread (STATUS_SUCCESS);
 }

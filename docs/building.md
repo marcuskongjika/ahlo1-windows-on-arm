@@ -9,6 +9,7 @@ Not included in this repo: the phone's own UEFI drivers and device tree as separ
 | [`driver/`](../driver/) | Our Windows [touch driver](touch.md), with the chip's program |
 | [`port_driver/`](../port_driver/) | Our Windows [USB-C port driver](power.md#charging), needed for charging and the [buttons](buttons.md) |
 | [`wifi_driver/`](../wifi_driver/) | Our Windows [Wi-Fi driver](wifi.md) |
+| [`sound_driver/`](../sound_driver/) | Our Windows [speaker driver](speaker.md) |
 | [`reboot_app/`](../reboot_app/) | The [Reboot to Windows](reboot-app.md) app for Android |
 | [`tools/`](../tools/) | The fix for [Windows' first setup](windows.md), and a PC test for the [buttons](buttons.md) |
 
@@ -26,7 +27,7 @@ The touch test also needs `driver/AhloTouchFw.h`, copied next to `BootManager.c`
 
 DEBUG builds print their log on the phone's screen. Release builds print nothing early on.
 
-`uefi/wifi/` is optional and adds the [Wi-Fi start](wifi.md#building-it).
+`uefi/wifi/` is optional and adds the [Wi-Fi start](wifi.md#building-it). `uefi/sound/` goes on top of that and adds the [speaker start](speaker.md#building-it).
 
 If fastboot doesn't see the phone on Windows, see step 2 of [Unlocking and rooting](unlocking.md).
 

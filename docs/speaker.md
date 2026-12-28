@@ -2,7 +2,7 @@
 
 The phone's speaker works in Windows 11 as a normal sound device with the normal volume slider. **Works since 27 December 2026,** and it starts by itself.
 
-The code isn't in this repo yet, and neither is the UEFI build that goes with it.
+UEFI part: [`uefi/sound/`](../uefi/sound/). Driver: [`sound_driver/`](../sound_driver/).
 
 ## How it works
 
@@ -47,3 +47,27 @@ Our UEFI now asks for the USB supplies (LDO 5, 23 and 25) itself, so they stay o
 - Lows under 200 Hz are filtered out, because the small speaker can't play them.
 - **If Windows crashes while the driver starts,** the driver skips the next start, so it can't cause a crash loop.
 - The microphones and the headphone jack don't work yet.
+
+## Building it
+
+**Not in this repo:** the audio firmware. It belongs to Qualcomm and the phone's maker. Our UEFI reads it from the phone's own storage at every start, and `SndFiles.h` holds the names, sizes and checksums it accepts.
+
+**UEFI**
+
+1. Add the Wi-Fi start first, as described in [wifi.md](wifi.md#building-it).
+2. Copy the files from `uefi/sound/`, plus `glink.c`, `glink.h` and `snd.h` from `sound_driver/`, next to `BootManager.c`.
+3. Run `python3 uefi/sound/patch.py snd1-4 <Mu-Silicium folder>`.
+
+**Driver**
+
+A signed one is on the [releases page](https://github.com/marcuskongjika/ahlo1-windows-on-arm/releases). To build it, set `WDK`, `SDK` and `MSVC` as explained in `sound_driver/build.sh` and run it. Then sign it like the [touch driver](touch.md#what-you-need). `sound.cmd` installs it and needs `devcon.exe` from the WDK next to it.
+
+| Command | Does |
+|---|---|
+| `sound` | Installs it and plays a test sound. After that it starts with Windows |
+| `sound log` | Saves the logs |
+| `sound off` | Removes it |
+
+## License
+
+Our own code is MPL-2.0. The sound card part in `sound_driver/ms/` is Microsoft's simpleaudiosample, changed by us, under MS-PL. See [`LICENSES.md`](../sound_driver/LICENSES.md).

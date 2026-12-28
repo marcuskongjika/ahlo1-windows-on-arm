@@ -53,7 +53,7 @@ It starts from Android with [one tap](docs/reboot-app.md). Restarting brings And
 | [Memory map](docs/memory-map.md) | The first crash, and getting 1 GB back |
 | [Test history](docs/test-history.md) | Every build, including the wrong turns |
 
-Built images and signed drivers are on the [releases page](https://github.com/marcuskongjika/ahlo1-windows-on-arm/releases). The newest one is win1, with the [Wi-Fi](docs/wifi.md) start. It doesn't have the [speaker](docs/speaker.md) or the volume buttons yet.
+Built images and signed drivers are on the [releases page](https://github.com/marcuskongjika/ahlo1-windows-on-arm/releases). The newest one is snd1-4, which starts the [speaker](docs/speaker.md) and the [Wi-Fi](docs/wifi.md).
 
 ## Up next
 
@@ -93,5 +93,6 @@ Built on [Mu-Silicium](https://github.com/Project-Silicium/Mu-Silicium) by Proje
 
 - **Our own work is under [MPL-2.0](LICENSE).** If you share a changed version, those files have to stay open under the same license.
 - **Some Wi-Fi files are ISC or MIT,** see [`wifi_driver/LICENSES.md`](wifi_driver/LICENSES.md). They follow Linux' ath10k and the x-Glass project's AppleCentauriWifi driver.
-- **`uefi/` keeps Mu-Silicium's license,** BSD-2-Clause, see [`uefi/LICENSE`](uefi/LICENSE). Files marked BSD-2-Clause-Patent keep that one, and `uefi/wifi/` is MPL-2.0.
+- **`sound_driver/ms/` is Microsoft's sample,** changed by us, under [MS-PL](sound_driver/ms/LICENSE).
+- **`uefi/` keeps Mu-Silicium's license,** BSD-2-Clause, see [`uefi/LICENSE`](uefi/LICENSE). Files marked BSD-2-Clause-Patent keep that one, and `uefi/wifi/` and `uefi/sound/` are MPL-2.0.
 - **Not ours to license:** `driver/AhloTouchFw.h`, and the phone's own drivers and device tree inside the UEFI images. They belong to their makers.
