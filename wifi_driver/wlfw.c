@@ -177,8 +177,8 @@ static uint32_t build(struct ipc *s, struct out *o)
 
 	switch (s->wlfw.state) {
 	case W_IND_REG:
-		o_tlv(o, 0x10, 1, 1);		/* tell us FW_READY */
-		o_tlv(o, 0x13, 1, 1);		/* tell us MSA_READY */
+		o_tlv(o, 0x10, 1, 1);		/* report FW_READY */
+		o_tlv(o, 0x13, 1, 1);		/* report MSA_READY */
 		o_tlv(o, 0x15, 0x4b4e454c, 4);	/* client id both Linux drivers use */
 		return M_IND_REG;
 	case W_HOST_CAP:

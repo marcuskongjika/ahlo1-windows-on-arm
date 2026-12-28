@@ -21,7 +21,7 @@ static const unsigned char KeyDescriptor[] = {
 
 typedef struct {
   unsigned char Begun;
-  unsigned char Ignore;    // held since before we started: not a press until it was let go
+  unsigned char Ignore;    // held since before the start: not a press until it was let go
   unsigned char Before;    // last reading
   unsigned char Down;      // what Windows was told
   unsigned int  Presses;

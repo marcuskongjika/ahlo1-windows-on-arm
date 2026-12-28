@@ -1,59 +1,85 @@
-# Windows on ARM on the Bell Ahlo 1
+# Windows 11 on the Bell Ahlo 1
 
 ![Windows 11 running on the Bell Ahlo 1, with Notepad and Task Manager open](docs/images/windows11.jpg)
 
-Christmas 2026 project: Windows 11 ARM64 on a Bell Ahlo 1 phone (Qualcomm SM4450, 4 GB RAM), for fun. It is allowed to be slow.
+Windows 11 ARM64 on a Bell Ahlo 1 phone (Qualcomm SM4450, 4 GB RAM), next to Android. It started as a Christmas 2026 project, for fun. It is allowed to be slow.
 
-It starts from Android with [one tap](docs/reboot-app.md). Restarting brings Android back.
+One tap in Android starts Windows. Restarting brings Android back.
 
-**This is a log of one person's experiment, not an install guide.** It has only ever run on one phone, and copying it to another one can brick it. Read the [safety rules](docs/safety.md) first.
+> [!WARNING]
+> **Only for the Bell Ahlo 1, model FBONT2401A.** Installing erases everything in Android, and a mistake can brick the phone for good. So far it has run on one phone. Read the [safety rules](docs/safety.md) first.
 
-## Status (27 December 2026)
+## Install it
+
+**[Follow the install guide](docs/install.md).** You need an unlocked and rooted Ahlo 1, a Windows PC, a USB stick of 32 GB or more, a USB-C hub and a keyboard. In short:
+
+1. [Unlock and root](docs/unlocking.md) the phone.
+2. Check and back up the phone with [`ahlo.py`](install/ahlo.py), then make room for Windows.
+3. Make the USB stick with [`make_stick.ps1`](install/make_stick.ps1) and install Windows from it.
+4. Install the drivers, move the boot files to the phone, and install the [Android app](docs/reboot-app.md).
+
+## Downloads
+
+Everything is on the [releases page](https://github.com/marcuskongjika/ahlo1-windows-on-arm/releases).
+
+| File | What it is |
+|---|---|
+| `ahlo1-install-kit.zip` | The scripts for the install, same as [`install/`](install/) |
+| `ahlo1-uefi-snd1-4.img` | The UEFI, for `fastboot boot`. **Don't flash it** |
+| `RebootToWindows-1.5.apk` | The Android app, with the UEFI inside |
+| `ahlo1-windows-drivers.zip` | Signed drivers for touch, charging and buttons, Wi-Fi and the speaker |
+| `ahlo1-firmware.zip` | The phone's [Wi-Fi and audio firmware](docs/firmware.md) |
+| `ahlo1-stock-partitions.zip` | The phone's [stock boot, recovery and firmware partitions](docs/firmware.md#stock-partitions) |
+| `ahlo1-uefi-build-files.zip` | The phone's UEFI drivers and device tree, to [build the UEFI](docs/building.md) |
+
+Windows itself comes from [Microsoft](https://www.microsoft.com/software-download/windows11arm64).
+
+## What works
 
 | Part | State |
 |---|---|
-| [Our own UEFI](docs/building.md) | Works |
 | [Windows 11 Pro on the phone's storage](docs/windows.md) | Works, no USB stick needed |
-| [Reboot to Windows from Android](docs/reboot-app.md) | Works, no PC needed |
-| [USB hub and keyboard](docs/usb.md) | Works, also after unplugging and plugging back in |
-| [Touch](docs/touch.md) | Works, with our own driver |
-| [Battery level](docs/power.md) | Works |
-| [Charging](docs/power.md#charging) | Works, with our own driver. Not tested for long yet |
-| [Internal storage](docs/storage.md) | Works, in slow mode |
-| [Wi-Fi](docs/wifi.md) | Works, with our own driver and the normal Wi-Fi menu. Up to 87 Mbit/s down, and it starts by itself |
-| [Speaker](docs/speaker.md) | Works, with our own driver, and it starts by itself |
+| [Start from Android with one tap](docs/reboot-app.md) | Works, no PC needed |
+| [Touch](docs/touch.md) | Works |
+| [Wi-Fi](docs/wifi.md) | Works with the normal Wi-Fi menu, up to 87 Mbit/s down |
+| [Speaker](docs/speaker.md) | Works |
+| [Charging and battery level](docs/power.md) | Work |
 | [Buttons](docs/buttons.md) | Work: power is the Windows key, volume changes the volume |
-| Everything else | See [Up next](#up-next) |
+| [USB hub, keyboard, mouse, sticks](docs/usb.md) | Work, but not while charging |
+| [Internal storage](docs/storage.md) | Works, in slow mode (about 34 MB/s) |
+| Graphics, brightness, sleep, Bluetooth, headphones, cameras, calls | Not yet, see [Up next](#up-next) |
 
 ## How it starts
 
-1. The [app](docs/reboot-app.md) borrows the recovery partition for our UEFI and restarts the phone. `fastboot boot` works too.
-2. The UEFI puts recovery back and [starts USB](docs/usb.md).
+1. The [app](docs/reboot-app.md) borrows the recovery partition for a custom UEFI and restarts the phone.
+2. The UEFI puts recovery back, [starts USB](docs/usb.md), and starts the [Wi-Fi](docs/wifi.md) and [audio](docs/speaker.md) processors.
 3. It starts Windows' boot files from the [unused `modem_b` partition](docs/windows.md#moving-the-boot-files-to-the-phone).
 4. As Windows takes over, it [fixes the storage controller](docs/storage.md#the-fix).
-5. Windows runs from a 74 GB partition. Android keeps 32 GB.
+5. Windows runs from its own partition, 74 GB here. Android keeps 32 GB.
 
 ## Docs
 
 | | |
 |---|---|
-| [Safety rules](docs/safety.md) | **Read this first.** What can brick the phone |
-| [The phone](docs/hardware.md) | Chips and useful addresses |
+| **Using it** | |
+| [Install guide](docs/install.md) | From a stock phone to a Windows desktop |
+| [Safety rules](docs/safety.md) | What can brick the phone |
 | [Unlocking and rooting](docs/unlocking.md) | How the bootloader was unlocked |
-| [Building](docs/building.md) | What's in this repo and how to build it |
 | [Reboot to Windows](docs/reboot-app.md) | The Android app |
+| [Firmware](docs/firmware.md) | What's in the firmware downloads, and other firmware versions |
+| **How it works** | |
+| [The phone](docs/hardware.md) | Chips and useful addresses |
+| [Building](docs/building.md) | Building the UEFI, the drivers and the app |
 | [Windows](docs/windows.md) | The install and its setup errors |
 | [USB](docs/usb.md) | Getting the hub and keyboard to work |
 | [Storage](docs/storage.md) | Making Windows see the eMMC |
-| [Touch](docs/touch.md) | How the chip works, and our driver |
+| [Touch](docs/touch.md) | How the chip works, and the driver |
 | [Battery and charging](docs/power.md) | One port for both a hub and a charger |
-| [Wi-Fi](docs/wifi.md) | Starting the radio from our UEFI, and our driver |
-| [Speaker](docs/speaker.md) | Starting the audio processor, the amplifier, and our driver |
+| [Wi-Fi](docs/wifi.md) | Starting the radio from the UEFI, and the driver |
+| [Speaker](docs/speaker.md) | Starting the audio processor, the amplifier, and the driver |
 | [Buttons](docs/buttons.md) | What the power and volume buttons do |
 | [Memory map](docs/memory-map.md) | The first crash, and getting 1 GB back |
 | [Test history](docs/test-history.md) | Every build, including the wrong turns |
-
-Built images and signed drivers are on the [releases page](https://github.com/marcuskongjika/ahlo1-windows-on-arm/releases). The newest one is snd1-4, which starts the [speaker](docs/speaker.md) and the [Wi-Fi](docs/wifi.md).
 
 ## Up next
 
@@ -76,11 +102,11 @@ None of this has been started, unless it says so.
 - GPS
 - Cameras and flash
 - Vibration and the notification light
-- Fingerprint reader and NFC. Both are in the phone's device tree, we haven't checked more than that
+- Fingerprint reader and NFC. Both are in the phone's device tree, more than that hasn't been checked
 
 **Making what works better**
 - Storage in fast mode. It runs in slow mode now
-- Wi-Fi speed. The radio can do more than the 87 Mbit/s we get
+- Wi-Fi speed. The radio can do more than the 87 Mbit/s it reaches now
 - Real speaker protection, like Android has
 - A charging symbol that also shows when the battery is nearly full
 - The clock. It is wrong after a start until Windows gets the time from the internet
@@ -91,8 +117,8 @@ None of this has been started, unless it says so.
 
 Built on [Mu-Silicium](https://github.com/Project-Silicium/Mu-Silicium) by Project Silicium.
 
-- **Our own work is under [MPL-2.0](LICENSE).** If you share a changed version, those files have to stay open under the same license.
+- **The code written for this project is under [MPL-2.0](LICENSE).** If you share a changed version, those files have to stay open under the same license.
 - **Some Wi-Fi files are ISC or MIT,** see [`wifi_driver/LICENSES.md`](wifi_driver/LICENSES.md). They follow Linux' ath10k and the x-Glass project's AppleCentauriWifi driver.
-- **`sound_driver/ms/` is Microsoft's sample,** changed by us, under [MS-PL](sound_driver/ms/LICENSE).
-- **`uefi/` keeps Mu-Silicium's license,** BSD-2-Clause, see [`uefi/LICENSE`](uefi/LICENSE). Files marked BSD-2-Clause-Patent keep that one, and `uefi/wifi/` and `uefi/sound/` are MPL-2.0.
-- **Not ours to license:** `driver/AhloTouchFw.h`, and the phone's own drivers and device tree inside the UEFI images. They belong to their makers.
+- **`sound_driver/ms/` is Microsoft's sample with changes,** under [MS-PL](sound_driver/ms/LICENSE).
+- **`uefi/` keeps Mu-Silicium's license,** BSD-2-Clause, see [`uefi/LICENSE`](uefi/LICENSE). Files marked BSD-2-Clause-Patent keep that one. `uefi/setup.sh`, `uefi/wifi/` and `uefi/sound/` are MPL-2.0.
+- **No license comes with the phone's own files:** the firmware, stock partitions, UEFI drivers and device tree on the releases page, and `driver/AhloTouchFw.h`. They belong to Qualcomm, FIH, FocalTech and the other makers.

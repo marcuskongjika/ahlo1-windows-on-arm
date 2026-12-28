@@ -203,7 +203,7 @@ WtPower (VOID)
 
 // ---- quiet ----
 
-// The phone's own link driver answers two bells we need for ourselves: the always-on processor (0) and the Wi-Fi processor
+// The phone's own link driver answers two bells that are needed here: the always-on processor (0) and the Wi-Fi processor
 // (24). And interrupt 32, the warning of the processor watchdog, has no handler here: one ring would drown everything
 STATIC BOOLEAN
 WtBark (VOID)
@@ -367,7 +367,7 @@ WtIpcFile (void *C, int Kind, uint32_t Board, const uint8_t **P, uint32_t *Len)
   return 1;
 }
 
-// The whole answer to "who are you", for the fields we do not decode
+// The whole answer to "who are you", for the fields that are not decoded
 STATIC void
 WtIpcPacket (void *C, int Dir, const uint8_t *P, uint32_t Len)
 {
@@ -565,7 +565,7 @@ WtStart (VOID)
     }
     if (!Moved && WtMem32 (WT_SMEM + Desc + 4) != 0) {
       Moved = TRUE;
-      WtLog ("%d ms SOMEBODY ELSE WROTE TO OUR SIDE OF THE LINK: %x\r\n", WtMs (), WtMem32 (WT_SMEM + Desc + 4));
+      WtLog ("%d ms SOMEBODY ELSE WROTE TO THIS SIDE OF THE LINK: %x\r\n", WtMs (), WtMem32 (WT_SMEM + Desc + 4));
     }
     WtWatch ();
     WtPause (WtMs () < 5000 ? 1000 : 10000);

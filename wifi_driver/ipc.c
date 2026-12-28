@@ -4,7 +4,7 @@
 
 #define CTRL_PORT	0xfffffffeu
 #define ANY_NODE	0xffffffffu
-#define LCID		1u		/* our only channel */
+#define LCID		1u		/* the only channel */
 #define GRANULE(x)	(((x) + 7u) & ~7u)
 
 static const struct ipc_intent_cfg default_intents[] = { { 0x800, 5 }, { 0x2000, 3 }, { 0x4400, 2 } };
@@ -364,7 +364,7 @@ static int s2_poll(struct ipc *s)
 enum { G_VERSION, G_VERSION_ACK, G_OPEN, G_CLOSE, G_OPEN_ACK, G_INTENT, G_RX_DONE, G_INTENT_REQ,
        G_INTENT_REQ_ACK, G_DATA, G_CLOSE_ACK = 11, G_DATA_CONT, G_READ_NOTIF, G_RX_DONE_REUSE, G_SIGNALS };
 
-/* descriptor words: tail and head of our FIFO, then tail and head of the remote's */
+/* descriptor words: tail and head of the local FIFO, then tail and head of the remote's */
 #define D_TX_TAIL	(s->desc + 0)
 #define D_TX_HEAD	(s->desc + 4)
 #define D_RX_TAIL	(s->desc + 8)
@@ -611,7 +611,7 @@ static int glink_tx(struct ipc *s)
 		bell(s, IPC_SIG_GLINK);
 		s->kick = 0;
 		s->kick_t = now(s);
-	} else {				/* a lost doorbell must not stop us for good */
+	} else {				/* a lost doorbell must not stop everything for good */
 		uint32_t tail = rd(s, D_TX_TAIL);
 
 		if (tail == s->txh || tail != s->kick_tail) {
@@ -627,7 +627,7 @@ static int glink_tx(struct ipc *s)
 	return moved;
 }
 
-static uint32_t rx_word(struct ipc *s, uint32_t off)	/* off from our tail */
+static uint32_t rx_word(struct ipc *s, uint32_t off)	/* off from the local tail */
 {
 	uint32_t p = s->rxt + off;
 
@@ -1125,7 +1125,7 @@ int ipc_adopt(struct ipc *s, const struct ipc_ops *ops, const struct ipc_config 
 		return smem_bad(s, 17, IPC_GLINK_ITEM_TX, 0);
 	if (rd(s, out) != 0x504d5324 || rd(s, out + 8) != (IPC_HOST_APPS | IPC_HOST_WPSS << 16))
 		return smem_bad(s, 18, rd(s, out), rd(s, out + 8));
-	/* only a link on which we never said and never took anything can be continued */
+	/* only a link on which nothing was ever said or taken from this side can be continued */
 	if (rd(s, D_TX_TAIL) || rd(s, D_TX_HEAD) || rd(s, D_RX_TAIL))
 		return smem_bad(s, 19, rd(s, D_TX_HEAD), rd(s, D_RX_TAIL));
 	s->s2_out = out;

@@ -1,12 +1,12 @@
 # Internal storage (eMMC)
 
-Windows' own `sdbus.sys` driver matches `ACPI\QCOM24BF` and starts, but at first it found no drive behind it. Our UEFI could read the eMMC the whole time.
+Windows' own `sdbus.sys` driver matches `ACPI\QCOM24BF` and starts, but at first it found no drive behind it. The UEFI could read the eMMC the whole time.
 
 A small trace recorder in Windows PE showed where it stopped: the reset, power and clock steps passed, `CMD0` was sent, then `CMD1` (the eMMC hello) timed out.
 
 ## The fix
 
-The phone's UEFI driver leaves the controller in a fast mode that Windows doesn't expect. Right after `ExitBootServices` succeeds, we:
+The phone's UEFI driver leaves the controller in a fast mode that Windows doesn't expect. Right after `ExitBootServices` succeeds, the UEFI does this:
 
 | Step | Register | Change |
 |---|---|---|
@@ -25,7 +25,7 @@ HKLM\SYSTEM\CurrentControlSet\Services\sdbus\Parameters
 
 Reads run at about 34 MB/s. That's slow, but fine for this project. Before anything was written, 102 partitions were read in Windows and compared with a backup: 97 were identical, 0 were wrong, and 5 had been changed by Android itself.
 
-The clock fix alone was not enough (test22). We didn't test the HS400 step without it.
+The clock fix alone was not enough (test22). The HS400 step wasn't tested without it.
 
 ## Wrong ideas
 
@@ -39,7 +39,7 @@ Android's data partition was shrunk to 32 GB and the rest became a 74 GB Windows
 **Windows can rewrite this partition table.** On a virtual disk with the same layout, switching the disk offline or online made Windows move the table entries from sector 2 to sector 8. The phone's bootloader may not accept that. So:
 
 - Windows PE runs with `SanPolicy = 1`, so the disk is online from the start and nothing switches it.
-- Our installer compares both copies of the table after every big step, and can put the original back.
+- The installer compares both copies of the table after every big step, and can put the original back.
 - Never pick a disk by number. In Windows PE the eMMC became disk 0 and the USB stick disk 1.
 
 `modem_a` is typed as a normal data partition, so Windows can see it. It is marked read-only, and writing to a copy on the virtual disk was refused.

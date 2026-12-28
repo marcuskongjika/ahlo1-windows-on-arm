@@ -16,4 +16,4 @@ The button code is in [`keycore.h`](../port_driver/keycore.h), with a PC test in
 
 ## The on-screen keyboard
 
-Windows normally only shows its touch keyboard when no keyboard is attached, and it probably counts our buttons as one. If it doesn't pop up, go to **Settings > Time & language > Typing > Touch keyboard** and set **Show the touch keyboard** to **Always**.
+Windows normally only shows its touch keyboard when no keyboard is attached, and it probably counts the buttons as one. If it doesn't pop up, go to **Settings > Time & language > Typing > Touch keyboard** and set **Show the touch keyboard** to **Always**.

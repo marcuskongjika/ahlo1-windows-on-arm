@@ -35,7 +35,7 @@ typedef struct {
   unsigned int Restarts;
   unsigned int Idle;     // "just started, no touch yet" answers
   unsigned int Lost;     // times the chip said its program is gone
-  unsigned int Other;    // last answer type we do not know
+  unsigned int Other;    // last unknown answer type
   unsigned int Misses;   // bad readings in a row
 } TP_STATUS;
 

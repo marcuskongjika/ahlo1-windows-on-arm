@@ -29,7 +29,7 @@ WDF_DECLARE_CONTEXT_TYPE_WITH_NAME (AHLO, AhloGet)
 
 static AHLO *mAhlo;
 
-// Our channels of PMI632 blocks 10-13, 15 and 16. Checked against the bus map before use
+// The channels of PMI632 blocks 10-13, 15 and 16. Checked against the bus map before use
 static ULONG
 AhloChannel (ULONG Block)
 {
@@ -227,7 +227,7 @@ AhloThread (_In_ PVOID Context)
     }
     Next = KeQueryInterruptTime () + 1000000;
     PtStep (&S);
-    // Bit 0 and 7 of 150B, the 5 V switch, outside power, and our counters
+    // Bit 0 and 7 of 150B, the 5 V switch, outside power, and the counters
     Now = (S.Port & 0x81) | ((S.Out & 1) << 1) | ((S.In & PT_OUTSIDE) << 1) | (S.Offs << 8) | (S.Ons << 16) | ((S.Failed & 0xFF) << 24);
     if (Now != Last) {
       Last  = Now;
@@ -278,7 +278,7 @@ AhloRelease (_In_ WDFDEVICE Device, _In_ WDFCMRESLIST Translated)
   return STATUS_SUCCESS;
 }
 
-// The buttons are an extra: when one is not where we expect it, it is left out and the port still works
+// The buttons are an extra: when one is not where it should be, it is left out and the port still works
 static VOID
 AhloFindButtons (AHLO *A)
 {
@@ -337,7 +337,7 @@ AhloPrepare (_In_ WDFDEVICE Device, _In_ WDFCMRESLIST Raw, _In_ WDFCMRESLIST Tra
     return STATUS_DEVICE_CONFIGURATION_ERROR;
   }
 
-  // Every channel we use must really belong to slave 2 and the block we think it does
+  // Every channel used here must really belong to slave 2 and to the expected block
   if ((READ_REGISTER_ULONG ((volatile ULONG *)A->Core) >> 28) == 7) {
     static const UCHAR Blocks[] = { 0x10, 0x11, 0x12, 0x13, 0x15, 0x16 };
 

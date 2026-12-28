@@ -282,7 +282,7 @@ static const u16 chans[] = { 2412, 2417, 2422, 2427, 2432, 2437, 2442, 2447, 245
 
 /* ---- frames ---- */
 static struct { u32 n; u8 d[1600]; } held[4]; static u32 nheld;
-/* the access point repeats our own broadcasts: Windows must not see them, it would find its address in use.
+/* the access point repeats this phone's own broadcasts: Windows must not see them, it would find its address in use.
  * Nothing may reach Windows before it knows that the login worked, the first key message is often faster */
 static void rx_eth(void *c, const u8 *f, u32 n)
 {
@@ -434,7 +434,7 @@ static int fits(const struct sta_req *q, int i)
 	}
 	return b->ssid_len == q->name[0].len && !memcmp(b->ssid, q->name[0].name, b->ssid_len) && (q->open ? b->open : b->rsn_ok && b->rsn_len);
 }
-static void find_again(const struct sta_req *q, u32 c)	/* it is not on our list (any more): ask on its channel */
+static void find_again(const struct sta_req *q, u32 c)	/* it is not on the list (any more): ask on its channel */
 {
 	u16 f = freq(c); u32 k = 0, t = now_ms();
 
@@ -449,7 +449,7 @@ static void find_again(const struct sta_req *q, u32 c)	/* it is not on our list 
 	if (!W.scan_done && !W.err)
 		(void)wl_scan_abort(&W);
 }
-/* Windows' list is not in a useful order: best speed first, the ones we do not hear last */
+/* Windows' list is not in a useful order: best speed first, the ones not heard last */
 static void best_first(const struct sta_req *q, u8 (*c)[6], u8 *ch, u32 n)
 {
 	u32 v[RQ_BSS];
@@ -485,7 +485,7 @@ static void join(struct sta_req *q)
 	drop();
 	joining = 1; nheld = 0; W.cancel = 0;
 	os_state("LOGGING IN");
-	if (!n)			/* no list from Windows: ours, by name */
+	if (!n)			/* no list from Windows: the own one, by name */
 		for (u32 i = 0; i < W.nbss && n < RQ_BSS; i++)
 			if (fits(q, (int)i)) {
 				memcpy(cand[n], W.bss[i].bssid, 6);

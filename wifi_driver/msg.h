@@ -8,7 +8,7 @@ extern "C" {
 int msg_scan(const UCHAR *m, ULONG n, ULONG ver, struct sta_req *q);
 int msg_join(const UCHAR *m, ULONG n, ULONG ver, struct sta_req *q);
 int msg_radio(const UCHAR *m, ULONG n, ULONG ver, struct sta_req *q);
-int msg_keys(UCHAR *m, ULONG n, ULONG ver, struct sta_req *q, int max);	/* how many, pair key first. -1 = bad, -2 = a kind we cannot do. Wipes the message */
+int msg_keys(UCHAR *m, ULONG n, ULONG ver, struct sta_req *q, int max);	/* how many, pair key first. -1 = bad, -2 = an unsupported kind. Wipes the message */
 /* to Windows. 0 = good, then give it back with msg_free */
 int msg_done(USHORT id, USHORT port, ULONG transaction, ULONG ver, UCHAR **m, ULONG *n);
 int msg_bss(const struct sta_bss *b, USHORT port, ULONG ver, UCHAR **m, ULONG *n);

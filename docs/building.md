@@ -1,33 +1,34 @@
 # Building it yourself
 
-Not included in this repo: the phone's own UEFI drivers and device tree as separate files, partition backups and Windows files. **The UEFI won't build without the phone's drivers and device tree.**
+The phone's own UEFI drivers and device tree aren't in the repo. They are in `ahlo1-uefi-build-files.zip` on the [releases page](https://github.com/marcuskongjika/ahlo1-windows-on-arm/releases), and the UEFI won't build without them.
 
 | Folder | Contents |
 |---|---|
-| [`uefi/`](../uefi/) | Our additions to [Mu-Silicium](https://github.com/Project-Silicium/Mu-Silicium), based on commit `afbb34f` |
+| [`install/`](../install/) | The scripts of the [install guide](install.md) |
+| [`uefi/`](../uefi/) | The additions to [Mu-Silicium](https://github.com/Project-Silicium/Mu-Silicium), based on commit `afbb34f` |
 | [`acpi/`](../acpi/) | The ACPI tables and the script that makes them from the phone's device tree |
-| [`driver/`](../driver/) | Our Windows [touch driver](touch.md), with the chip's program |
-| [`port_driver/`](../port_driver/) | Our Windows [USB-C port driver](power.md#charging), needed for charging and the [buttons](buttons.md) |
-| [`wifi_driver/`](../wifi_driver/) | Our Windows [Wi-Fi driver](wifi.md) |
-| [`sound_driver/`](../sound_driver/) | Our Windows [speaker driver](speaker.md) |
+| [`driver/`](../driver/) | The Windows [touch driver](touch.md), with the chip's program |
+| [`port_driver/`](../port_driver/) | The Windows [USB-C port driver](power.md#charging), needed for charging and the [buttons](buttons.md) |
+| [`wifi_driver/`](../wifi_driver/) | The Windows [Wi-Fi driver](wifi.md) |
+| [`sound_driver/`](../sound_driver/) | The Windows [speaker driver](speaker.md) |
 | [`reboot_app/`](../reboot_app/) | The [Reboot to Windows](reboot-app.md) app for Android |
-| [`tools/`](../tools/) | The fix for [Windows' first setup](windows.md), and a PC test for the [buttons](buttons.md) |
+| [`tools/`](../tools/) | The fix for [Windows' first setup](windows.md), a PC test for the [buttons](buttons.md), and new [firmware lists](firmware.md#other-versions) |
 
 ## UEFI
 
-Copy `uefi/` over a Mu-Silicium checkout, apply `bootmanager.patch`, and add the phone's own files as `Binaries/cav`, `Resources/DTBs/cav.dtb` and the ACPI package. Then:
+This needs Linux or WSL. Set up Mu-Silicium at commit `afbb34f` with its submodules, as its own docs describe. Then unpack `ahlo1-uefi-build-files.zip` and run:
 
 ```sh
+bash uefi/setup.sh PATH_TO_MU_SILICIUM PATH_TO_BUILD_FILES
+cd PATH_TO_MU_SILICIUM
 export CLANGPDB_AARCH64_PREFIX=aarch64-linux-gnu-
 python build_uefi.py -d cav -r DEBUG
-fastboot boot <image>
+fastboot boot Mu-cav.img
 ```
 
-The touch test also needs `driver/AhloTouchFw.h`, copied next to `BootManager.c`.
+`setup.sh` adds the platform files, `bootmanager.patch`, the touch chip's program, and the [Wi-Fi](wifi.md) and [speaker](speaker.md) start. The result is the same source as the snd1-4 image.
 
 DEBUG builds print their log on the phone's screen. Release builds print nothing early on.
-
-`uefi/wifi/` is optional and adds the [Wi-Fi start](wifi.md#building-it). `uefi/sound/` goes on top of that and adds the [speaker start](speaker.md#building-it).
 
 If fastboot doesn't see the phone on Windows, see step 2 of [Unlocking and rooting](unlocking.md).
 

@@ -2,7 +2,7 @@
 setlocal
 rem SPDX-License-Identifier: MPL-2.0
 rem Installs the Ahlo 1 USB-C port driver on the phone. Run as admin.
-rem "port" = install, "port log" = save what happened to the SanDisk, "port off" = switch it off
+rem "port" = install, "port log" = save what happened to the USB stick, "port off" = switch it off
 if /i not "%PROCESSOR_ARCHITECTURE%"=="ARM64" echo ===== This is only for the phone. Nothing was changed. =====& goto :eof
 net session >nul 2>&1
 if errorlevel 1 echo ===== Run this from an admin cmd. Nothing was changed. =====& goto :eof

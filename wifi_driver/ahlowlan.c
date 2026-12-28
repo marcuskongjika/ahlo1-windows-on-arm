@@ -79,7 +79,7 @@ static void RegWrite(HANDLE h, PCWSTR name, ULONG type, void *p, ULONG n)
 	(void)ZwSetValueKey(h, &u, 0, type, p, n);
 }
 
-/* the kernel exports these itself; the header would send us to the user-mode library */
+/* the kernel exports these itself; the header would point to the user-mode library */
 __declspec(dllimport) int __cdecl _vsnprintf(char *, size_t, const char *, va_list);
 
 /* ---- log: always the same size on disk, written through, so it survives a blue screen ---- */
@@ -299,7 +299,7 @@ void os_idle(int moved)
 }
 
 /* ---- frames ---- */
-/* wakes the framework once per request. Its two calls are allowed at any level, so they are safe under our lock, and the
+/* wakes the framework once per request. Its two calls are allowed at any level, so they are safe under the lock, and the
  * queue cannot disappear in between (EvtQueueGone takes the same lock) */
 static void Tell(BOOLEAN rx)
 {
@@ -532,7 +532,7 @@ void EvtTxAdvance(NETPACKETQUEUE p)
 			FRAME *e = &N.out.f[N.out.head & (NQ - 1)]; ULONG off = 0; UINT32 idx = k->FragmentIndex; BOOLEAN bad = FALSE;
 
 			if (N.out.head - N.out.tail >= NQ) {
-				N.txFull = TRUE;	/* leave it in the ring, we call when there is room */
+				N.txFull = TRUE;	/* leave it in the ring, called when there is room */
 				KeMemoryBarrier();
 				if (N.out.head - N.out.tail >= NQ)
 					break;

@@ -48,7 +48,7 @@ int  wl_authorize(wlan_t*);                           /* after the keys */
 int  wl_find(wlan_t*,const u8 bssid[6]);
 int  wl_connect(wlan_t*,int bss_index,const char*pass);
 int  wl_connect_key(wlan_t*,int bss_index,const u8 pmk[32]);
-int  wl_goodbye(wlan_t*);                             /* tells the access point that we leave */
+int  wl_goodbye(wlan_t*);                             /* tells the access point that this phone leaves */
 int  wl_send_eth(wlan_t*,const u8*frame,u32 len);
 void wl_poll(wlan_t*); int wl_disconnect(wlan_t*);
 int  wl_service(wlan_t*);                           /* call after wl_poll, not from callbacks: installs a new group key */

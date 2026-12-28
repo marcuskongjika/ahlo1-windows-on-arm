@@ -71,8 +71,8 @@ enum { IPC_FILE_BOARD, IPC_FILE_REGDB };
 	X(SMP2P_NAME)		/* a=entry index b,c=first 8 characters */ \
 	X(SMP2P_VERSION)	/* a=remote version/features word b=flags */ \
 	X(SMP2P_RESTART)	/* a=flags in */ \
-	X(GLINK_TX)		/* a=cmd | param1<<16 b=param2 c=our head after */ \
-	X(GLINK_RX)		/* a=cmd | param1<<16 b=param2 c=our tail after */ \
+	X(GLINK_TX)		/* a=cmd | param1<<16 b=param2 c=local head after */ \
+	X(GLINK_RX)		/* a=cmd | param1<<16 b=param2 c=local tail after */ \
 	X(GLINK_UP)		/* a=features */ \
 	X(GLINK_OTHER_CH)	/* a=remote cid b,c=first 8 characters of the name */ \
 	X(GLINK_CH_OPEN)	/* a=remote cid */ \
@@ -168,7 +168,7 @@ struct ipc {
 	/* glink */
 	enum ipc_link link;
 	uint32_t desc, txf, txf_size, rxf, rxf_size;
-	uint32_t txh, rxt;		/* our own copies of the two indices we own */
+	uint32_t txh, rxt;		/* copies of the two indices this side owns */
 	uint8_t kick;
 	uint32_t features;
 	uint32_t rcid; uint8_t ch_open_rx, ch_open_ack, intents_sent, ver_acked;

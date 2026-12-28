@@ -39,7 +39,7 @@ DefinitionBlock ("", "DSDT", 2, "QCOM  ", "SM4450  ", 1)
             Device (EMMC) { Name (_ADR, 8) Name (_RMV, 0) }
         }
 
-        // Touch chip, driven by our own driver. The memory is the pin registers of GPIO 0-13
+        // Touch chip, driven by a custom driver. The memory is the pin registers of GPIO 0-13
         Device (TCH0)
         {
             Name (_HID, "AHLO0001")
@@ -228,8 +228,8 @@ DefinitionBlock ("", "DSDT", 2, "QCOM  ", "SM4450  ", 1)
             }
         }
 
-        // USB-C port power, handled by our own driver: turns 5 V off when the hub is unplugged.
-        // Bus map, read channels, and our write channels for PMI632 blocks 11, 12, 13 and 15
+        // USB-C port power, handled by the port driver: turns 5 V off when the hub is unplugged.
+        // Bus map, read channels, and the write channels for PMI632 blocks 11, 12, 13 and 15
         Device (PRT0)
         {
             Name (_HID, "AHLO0002")

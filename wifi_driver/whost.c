@@ -108,7 +108,7 @@ static void htt_ev(wlan_t*h,const u8*b,u32 n){in_ord io;tx_compl tc;u8 mine[64]=
 	case 11:h->key_done=1;break; /* SEC_IND: what ath10k waits for after a key install */
 	case 0x12:if(!h->rxring||htt_parse_in_ord(b,n,&io)){h->stat_drop++;break;}
 		for(u32 i=0;i<io.count;i++){const u8*d=io.desc+12*i;u64 a=g32(d)|(u64)g32(d+4)<<32;u64 off=a-h->rxbuf_pa;
-			if(a<h->rxbuf_pa||off>=(u64)h->rx_bufs*2048||off%2048){LOG("rx address not ours",a>>32,a);h->stat_drop++;continue;}
+			if(a<h->rxbuf_pa||off>=(u64)h->rx_bufs*2048||off%2048){LOG("unknown rx address",a>>32,a);h->stat_drop++;continue;}
 			u32 bi=(u32)(off/2048);if(mine[bi/8]>>(bi%8)&1){LOG("rx buffer twice",bi,0);h->stat_drop++;continue;}mine[bi/8]|=(u8)(1<<bi%8);
 			if(!io.offload&&!io.frag)rx_msdu(h,h->rxbuf+off,g16(d+8));else h->stat_drop++;
 			}

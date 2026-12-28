@@ -9,7 +9,7 @@ uint32_t os_rd(uint64_t pa); void os_wr(uint64_t pa, uint32_t v); void os_dsb(vo
 uint8_t *os_mem(uint64_t pa);			/* pool and hand-over memory, uncached but not device memory */
 uint64_t os_us(void);				/* the processor's own counter, the same one UEFI uses */
 void os_idle(int moved);			/* moved = something happened: come back soon. Otherwise up to 1 ms. Also takes new requests */
-int  os_stop(void);				/* 1 = Windows wants us to end */
+int  os_stop(void);				/* 1 = Windows wants this to end */
 void os_random(uint8_t *p, uint32_t n);
 void os_log(const char *f, ...);		/* %s %d %u %x only. Never names, addresses of networks or keys */
 void os_step(const char *next);			/* log it and save the log */

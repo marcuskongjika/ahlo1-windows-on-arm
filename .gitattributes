@@ -1,0 +1,8 @@
+* text=auto
+*.sh text eol=lf
+*.py text eol=lf
+*.patch text eol=lf
+*.cmd text eol=crlf
+*.img binary
+*.exe binary
+*.jpg binary

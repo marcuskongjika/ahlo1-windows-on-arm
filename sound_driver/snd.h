@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0 */
 /* Ahlo 1 speaker: talks to the running audio processor, opens the playback chain, switches the amplifier, keeps the sound flowing.
- * The same file runs in the PC test, in our UEFI and in the Windows driver. One thread only. */
+ * The same file runs in the PC test, in the UEFI and in the Windows driver. One thread only. */
 #ifndef SND_H
 #define SND_H
 #include <stdint.h>
@@ -22,7 +22,7 @@
 #define SND_VERSION	2u		/* 1 = the first Windows driver, which must not take this one over */
 enum { S_MAGIC0, S_MAGIC1, S_VERSION, S_START_LO, S_START_HI, S_SLAVE, S_SUM, S_USED, S_EXIT, S_EXIT_VOTES, S_EXIT_SLAVE, S_EXIT_SMR, S_EXIT_S2CR, S_EXIT_SCTLR, S_EXIT_FSR, S_WORDS };
 
-/* what the surroundings give us */
+/* what the surroundings provide */
 uint32_t os_rd(uint64_t pa);
 void os_wr(uint64_t pa, uint32_t v);
 void os_dsb(void);

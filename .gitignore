@@ -12,3 +12,7 @@ reboot_app/out/
 *.apk
 *.idsig
 *.jks
+
+# Microsoft's, get_devcon.ps1 downloads it
+install/devcon.exe
+__pycache__/

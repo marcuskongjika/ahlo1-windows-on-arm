@@ -2,12 +2,12 @@
 // When to switch the USB-C port's 5 V output. Shared by the driver and the test on the PC.
 // Needs PT_RD (block, register, value*) = 1 when it worked, and PT_WR (value) for the 5 V switch.
 #define PT_ATTACHED 0x01   // 150B: something is plugged in
-#define PT_WE_FEED  0x80   // 150B: and it wants power from us
+#define PT_WE_FEED  0x80   // 150B: and it wants power from the phone
 #define PT_OUTSIDE  0x10   // 1310: a charger or PC feeds the port
 
 typedef struct {
-  unsigned int  Offs;      // times we turned 5 V off
-  unsigned int  Ons;       // times we turned it on again
+  unsigned int  Offs;      // times 5 V was turned off
+  unsigned int  Ons;       // times it was turned on again
   unsigned int  Failed;    // writes that did not stick
   unsigned int  Errors;    // failed readings
   unsigned int  Gone;

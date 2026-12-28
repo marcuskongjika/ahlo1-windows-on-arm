@@ -1,8 +1,8 @@
 # Memory map crash
 
-On the first Windows attempt (2026-12-25), choosing the `UEFI: SanDisk` entry started Microsoft's boot program. It asked our UEFI for 512 KB, was given `0x80000000`-`0x8007FFFF`, and the first access failed with "Synchronous external abort".
+On the first Windows attempt (2026-12-25), choosing the `UEFI: SanDisk` entry started Microsoft's boot program. It asked the UEFI for 512 KB, was given `0x80000000`-`0x8007FFFF`, and the first access failed with "Synchronous external abort".
 
-That memory belongs to the hypervisor. The phone's own `uefiplat.cfg` says so (`UnusableDDRMemoryStartAddr = 0x80000000`, size `0x600000`), but not in its memory map section, so our copy missed it. Anything missing from our map is treated as free RAM.
+That memory belongs to the hypervisor. The phone's own `uefiplat.cfg` says so (`UnusableDDRMemoryStartAddr = 0x80000000`, size `0x600000`), but not in its memory map section, so the new map missed it. Anything missing from the map is treated as free RAM.
 
 Now reserved in `MemoryMapLib.c`:
 
@@ -14,7 +14,7 @@ Now reserved in `MemoryMapLib.c`:
 | `0xA6000000` | `0xF00000` | Debug dump, boot firmware (was marked free) |
 | `0xE9480000` | `0xB80000` | Start of the trusted apps area |
 
-All 34 fixed `reserved-memory` regions in the device tree are now covered. That left about 2.2 GB for Windows, see below for how we got to 3.2 GB.
+All 34 fixed `reserved-memory` regions in the device tree are now covered. That left about 2.2 GB for Windows, see below for how it became 3.2 GB.
 
 **How it was traced:** the return addresses in the on-screen stack dump matched `AllocatePages` in the UEFI core, and the allocated range was in the dump.
 
@@ -22,7 +22,7 @@ All 34 fixed `reserved-memory` regions in the device tree are now covered. That 
 
 Windows first showed only 2.2 GB. Three large blocks were reserved to be safe, but Android's kernel uses them as normal RAM (`/proc/iomem`):
 
-| Start | Size | Our old name |
+| Start | Size | Old name here |
 |---|---|---|
 | `0xA8000000` | 256 MB | Kernel |
 | `0xC0000000` | 512 MB | MTE Reserved |
@@ -32,4 +32,4 @@ test24 frees them. Before Windows starts, the UEFI writes every byte of them and
 
 ## Random crashdumps in Windows Setup
 
-test16 reached Setup once, then kept ending in Qualcomm crashdump mode. test17 compared our free RAM with Android's list and found **0 bad areas**, so extra RAM was not the cause. We have not seen these crashes since `_CCA` was changed in test18, but we never proved that was the reason.
+test16 reached Setup once, then kept ending in Qualcomm crashdump mode. test17 compared the free RAM with Android's list and found **0 bad areas**, so extra RAM was not the cause. These crashes have not come back since `_CCA` was changed in test18, but that was never proven to be the reason.

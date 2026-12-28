@@ -34,10 +34,10 @@ pnputil /enum-devices /class HIDClass /connected >> %LOG% 2>&1
 copy /y %SystemRoot%\INF\setupapi.dev.log %LD%\touch_setup.log >nul 2>&1
 echo.
 sc query AhloTouch 2>nul | find "RUNNING" >nul
-if errorlevel 1 set WORD=DRIVER NOT RUNNING. The reason is in the log on the SanDisk.& goto :say
+if errorlevel 1 set WORD=DRIVER NOT RUNNING. The reason is in the log on the USB stick.& goto :say
 set WORD=DRIVER RUNNING, watch for the pretend finger
 if %MODE%==1 goto :wait
-set WORD=TOUCH CHIP DID NOT START. The reason is in the log on the SanDisk.
+set WORD=TOUCH CHIP DID NOT START. The reason is in the log on the USB stick.
 reg query %KEY% /v Stage 2>nul | find "0x4" >nul
 if not errorlevel 1 set WORD=TOUCH CHIP RUNNING, try your finger
 :wait

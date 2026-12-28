@@ -62,7 +62,7 @@ WtSmmuFacts (VOID)
   WtLog ("banks translating: %d\r\n", On);
 }
 
-// Every item WPSS and we share. Only reads; every offset is checked before it is used
+// Every item shared with WPSS. Only reads; every offset is checked before it is used
 STATIC VOID
 WtSmemFacts (VOID)
 {
@@ -173,7 +173,7 @@ WtPowerFacts (VOID)
   WtLog ("\r\n");
 }
 
-// Rings our own bell (client 8, signal 2) and looks whether the interrupt controller shows it while it is switched off
+// Rings this processor's own bell (client 8, signal 2) and looks whether the interrupt controller shows it while it is switched off
 STATIC BOOLEAN
 WtBellTest (VOID)
 {

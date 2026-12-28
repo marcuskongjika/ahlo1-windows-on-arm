@@ -3,7 +3,7 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
-NTSTATUS SndStart(void);			/* PASSIVE. Fails when our UEFI did not start the audio processor */
+NTSTATUS SndStart(void);			/* PASSIVE. Fails when the UEFI did not start the audio processor */
 void SndStop(void);				/* PASSIVE. Amplifier off, thread gone */
 void SndPlay(int on);				/* any level up to DISPATCH */
 void SndPush(const UCHAR *pcm, ULONG bytes);	/* 48 kHz, 16 bit, left and right. Up to DISPATCH */

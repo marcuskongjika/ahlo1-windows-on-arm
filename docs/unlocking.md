@@ -11,7 +11,7 @@ The full log of that day is gone. This is pieced together from notes, Windows' d
 - Install the WinUSB driver for that device with [Zadig](https://zadig.akeo.ie/).
 - `fastboot.exe` only looks for one interface ID, and Zadig sets a different one. Add `{F72FE0D4-CBCB-407d-8814-9ED673D0DD6B}` to `DeviceInterfaceGUIDs` (multi-string) under `HKLM\SYSTEM\CurrentControlSet\Enum\USB\VID_0489&PID_C009\<serial>\Device Parameters`, then replug the phone.
 
-**3. Unlock. This erases all data on the phone.** Confirm on the phone with the volume and power keys. No code from Bell or the maker shows up in our notes.
+**3. Unlock. This erases all data on the phone.** Confirm on the phone with the volume and power keys. No code from Bell or the maker shows up in the notes.
 
 ```sh
 fastboot flashing get_unlock_ability   # *
@@ -20,10 +20,10 @@ fastboot flashing unlock               # *
 
 Both commands are in this phone's bootloader. Afterwards, turn USB debugging back on.
 
-**4. Get temporary root to back up the stock boot image.** There is no public firmware to take it from. But the phone uses Google's standard kernel, so Google's own boot image works for one start:
+**4. Get temporary root to back up the stock boot image.** The maker offers no firmware to take it from. But the phone uses Google's standard kernel, so Google's own boot image works for one start:
 
 - Take `boot-5.10.img` from [gki-certified-boot-android12-5.10-2024-03_r1](https://dl.google.com/android/gki/gki-certified-boot-android12-5.10-2024-03_r1.zip). Its kernel is byte-for-byte the same as the phone's.
-- Patch it with Magisk 30.7. We did that on the PC, with `magiskboot` from the Magisk APK in WSL.
+- Patch it with Magisk 30.7. That was done on the PC, with `magiskboot` from the Magisk APK in WSL.
 - Start it from RAM. Nothing is flashed:
 
 ```sh

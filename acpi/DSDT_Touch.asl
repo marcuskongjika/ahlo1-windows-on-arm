@@ -39,7 +39,7 @@ DefinitionBlock ("", "DSDT", 2, "QCOM  ", "SM4450  ", 1)
             Device (EMMC) { Name (_ADR, 8) Name (_RMV, 0) }
         }
 
-        // Touch chip, driven by our own driver. The memory is the pin registers of GPIO 0-13
+        // Touch chip, driven by a custom driver. The memory is the pin registers of GPIO 0-13
         Device (TCH0)
         {
             Name (_HID, "AHLO0001")

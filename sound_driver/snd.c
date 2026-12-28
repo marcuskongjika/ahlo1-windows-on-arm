@@ -61,7 +61,7 @@ static void l_packet(void *c, int dir, const uint8_t *p, uint32_t len)
 		}
 	}
 	if (n < 6 || (w[0] & 0xF) > 1 || (w[0] >> 4 & 0xF) < 6 || w[0] >> 8 != len) {
-		os_log("%u ms not a packet we understand, %u bytes, %x\r\n", ms(), len, n ? w[0] : 0);
+		os_log("%u ms not a known packet, %u bytes, %x\r\n", ms(), len, n ? w[0] : 0);
 		return;
 	}
 	if (w[4] == want && want && w[5] != 0x02001006 && !got) {	/* 2001006 only says that the answer comes later */
@@ -179,7 +179,7 @@ static int chain_open(void)
 }
 static int chain_formats(void)
 {
-	/* speaker block, first interface, data line 0, we make the clock; 48 kHz, 32 bit, left and right */
+	/* speaker block, first interface, data line 0, the phone makes the clock; 48 kHz, 32 bit, left and right */
 	static const u32 line[] = { 2, 0, 0x00010001 }, rate[] = { 48000, 0x00020020, 1 }, one[] = { 1 };
 	static const u32 plain[] = { 1, 0x09001000, 20, 0x00010020, 0x001F0020, 0x00010001, 0x00020000, 0x00000201 };
 	static const u32 split[] = { 1, 0x09001000, 20, 0x00010020, 0x001F0020, 0x00030001, 0x00020000, 0x00000201 };
@@ -198,7 +198,7 @@ static int chain_formats(void)
 	par(0x4001, 0x0800100C, stream, 8);
 	return send("stream format", 0x4001, 0x01001006);
 }
-/* our sound buffers, shared once. The number stays good until the processor restarts */
+/* the sound buffers, shared once. The number stays good until the processor restarts */
 static int share(void)
 {
 	static const u32 p[5] = { 3 | 1 << 16, 0, SND_DATA, 1, (BUFS * BYTES + 4095) & ~4095u };
@@ -380,7 +380,7 @@ static const char *amp_setup(void)
 	if (!amp_get(0x00, &v))
 		return "amp does not answer";
 	if (v != 0x2113)
-		return "not the amp we know";
+		return "not the known amp";
 	ampOn = 1;
 	if (!amp_put(0x04, 0x7743) || !amp_put(0x00, 0x55AA))
 		return "amp reset failed";

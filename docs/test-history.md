@@ -1,10 +1,10 @@
 # Test history
 
-Builds up to test32 were started with `fastboot boot`. Later ones came from the [Android app](reboot-app.md), which borrows the recovery partition for a few seconds. The only thing we flashed with fastboot for this port is the partition with [Windows' boot files](windows.md#moving-the-boot-files-to-the-phone).
+Builds up to test32 were started with `fastboot boot`. Later ones came from the [Android app](reboot-app.md), which borrows the recovery partition for a few seconds. The only thing flashed with fastboot for this port is the partition with [Windows' boot files](windows.md#moving-the-boot-files-to-the-phone).
 
 | Test | Result |
 |---|---|
-| 1 | First boot of our UEFI. Crash 1: protected power chip write |
+| 1 | First boot of the UEFI. Crash 1: protected power chip write |
 | 2 | First ACPI build, made before the crash fixes. Not used |
 | 3 | Crash 1 fixed. Crash 2 at the boot manager |
 | 4 | **Boot menu works.** Keyboard gets power but no input |
@@ -22,17 +22,17 @@ Builds up to test32 were started with `fastboot boot`. Later ones came from the 
 | 17 | RAM check: 0 bad areas. Setup booted again, but the keyboard died once Windows ran |
 | 18 | **USB works in Windows Setup:** `_CCA` changed from 1 to 0 |
 | 19 | Storage added to the ACPI tables. The controller starts, but no eMMC shows up |
-| 20 | Our UEFI reads the eMMC fine and saves its own log to the USB stick |
+| 20 | The UEFI reads the eMMC fine and saves its own log to the USB stick |
 | 21 | SMMU switched off for the eMMC. No change: it was already off |
 | 22 | Storage clock slowed from 384 to 192 MHz. Still no eMMC |
 | 23 | HS400 mode cleared too. First a crash, then with Windows' fast modes off: **eMMC visible in Windows** |
 | 24 | 1 GB of RAM freed: Windows now has 3.2 GB instead of 2.2 |
 | 25 | Touch pins read, they look right |
 | 26 | **The touch chip answers** with its ID, `87 25`. The screen doesn't blink when it resets |
-| 27 | **Touch works in our UEFI:** loads the chip's program and draws dots under your fingers |
-| 28 | Touch chip added to the ACPI tables. With our own driver, **touch works in Windows** |
+| 27 | **Touch works in the UEFI:** loads the chip's program and draws dots under your fingers |
+| 28 | Touch chip added to the ACPI tables. With a custom driver, **touch works in Windows** |
 | 29 | Battery added to the ACPI tables. Works, but shows 20% instead of about 50% |
-| 30 | **Battery level right.** USB-C port device added for our charging driver. Boot logo removed. Windows freezes when the hub is unplugged |
+| 30 | **Battery level right.** USB-C port device added for the charging driver. Boot logo removed. Windows freezes when the hub is unplugged |
 | 31 | Kept the USB PHY awake, on a wrong theory. Still froze, then `INACCESSIBLE_BOOT_DEVICE`. After moving the boot files to the phone, the same build **runs without the USB stick and charges** |
 | 32 | **Windows starts by itself,** also without a hub |
 | 33 | Old test prompts removed. Not run on its own |
@@ -40,9 +40,9 @@ Builds up to test32 were started with `fastboot boot`. Later ones came from the 
 | 35 | Turns on the USB supplies, on a wrong theory. Still no USB, but the log now goes to the phone |
 | 36 | USB driver set to host mode before its first start. Its port timer changed it back |
 | 37 | Set and started in one step. **USB works from the Android app** |
-| Wi-Fi 1 to 6 | From the first look to online, all from the UEFI. The second one froze once. See [wifi.md](wifi.md#how-we-got-there) |
+| Wi-Fi 1 to 6 | From the first look to online, all from the UEFI. The second one froze once. See [wifi.md](wifi.md#how-it-got-there) |
 | win1 | test37 plus the Wi-Fi start for Windows. **Wi-Fi works in Windows,** also from the Android app |
-| Sound 1 to 3 | From starting the audio processor to the first beeps, all from the UEFI. The first one crashed when it shut the processor down again. See [speaker.md](speaker.md#how-we-got-there) |
+| Sound 1 to 3 | From starting the audio processor to the first beeps, all from the UEFI. The first one crashed when it shut the processor down again. See [speaker.md](speaker.md#how-it-got-there) |
 | Sound 4 | The Windows driver's core, run in the UEFI. Played twice next to a running Wi-Fi processor |
 | snd1-1 | win1 plus the sound start for Windows. **Music in Windows** |
 | snd1-3 | For the louder driver. The hub doesn't come back after unplugging it |

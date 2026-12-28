@@ -46,7 +46,7 @@ WtLog (IN CONST CHAR8 *Format, ...)
   VA_END (Args);
 }
 
-// Text plus blanks, always 64 KB, in the one partition that holds our Windows boot files. TRUE = written and read back
+// Text plus blanks, always 64 KB, in the one partition that holds the Windows boot files. TRUE = written and read back
 STATIC BOOLEAN
 WtWrite (VOID)
 {
@@ -112,7 +112,7 @@ STATIC VOID WtPause (IN UINT64 Us)                                              
 #include "WtFiles.h"
 #include "AhloWifiStart.inc"
 
-// Loads the phone's own firmware into memory and compares every file with the one we studied
+// Loads the phone's own firmware into memory and compares every file with the known one
 STATIC BOOLEAN
 WtFiles (VOID)
 {
@@ -146,7 +146,7 @@ WtFiles (VOID)
           !EFI_ERROR (File->Read (File, &Size, mWtFile[n].Data)) && Size == mWtFile[n].Size && WtSum (mWtFile[n].Data, Size) == mWtFile[n].Sum) {
         Good++;
       } else {
-        WtLog ("%a is not the file we know\r\n", mWtFile[n].Name);
+        WtLog ("%a is not the known file\r\n", mWtFile[n].Name);
       }
       File->Close (File);
     }

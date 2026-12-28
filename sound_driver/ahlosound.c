@@ -70,7 +70,7 @@ static struct { ULONG64 pa; ULONG len; ULONG protect; UCHAR attr; volatile UCHAR
 	{ SND_BASE,   SND_SIZE,   PAGE_READWRITE | PAGE_WRITECOMBINE, 0x44, NULL },	/* page from UEFI and the sound */
 	{ 0x80900000, 0x00200000, PAGE_READWRITE | PAGE_NOCACHE, 0x00, NULL },		/* memory shared with the other processors */
 	{ 0x0ED18000, 0x00001000, PAGE_READWRITE | PAGE_NOCACHE, 0x00, NULL },		/* doorbells */
-	{ 0x15080000 + 0x1000 * SND_BANK, 0x00001000, PAGE_READWRITE | PAGE_NOCACHE, 0x00, NULL },	/* our bank of the wall */
+	{ 0x15080000 + 0x1000 * SND_BANK, 0x00001000, PAGE_READWRITE | PAGE_NOCACHE, 0x00, NULL },	/* the bank of the wall */
 	{ 0x0344A000, 0x00003000, PAGE_READWRITE | PAGE_NOCACHE, 0x00, NULL },		/* sound pins 10-12 */
 	{ 0x0F118000, 0x00002000, PAGE_READWRITE | PAGE_NOCACHE, 0x00, NULL },		/* pins 24 and 25: the amplifier's bus */
 };
@@ -309,7 +309,7 @@ void SndPlay(int on)
 		KeSetEvent(&N.wake, 0, FALSE);
 }
 
-/* from here on the processor's link is ours. NULL = go */
+/* from here on this driver owns the processor's link. NULL = go */
 static const char *Begin(void)
 {
 	ULONG n;
