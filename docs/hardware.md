@@ -14,6 +14,7 @@
 | Charging / USB-C chip | PMI632 (SPMI slave 2) |
 | Speaker amplifier | Awinic, ID `0x2113`, I2C address `0x34` |
 | Headphone chip | WCD937x |
+| Graphics | Adreno 613, chip ID `0x06010300` |
 
 ## Useful addresses
 
@@ -23,6 +24,7 @@
 | USB PHY | `0x088E3000` | |
 | EUD (debug USB) enable | `0x088E2000` | |
 | eMMC controller | `0x007C4000` | `0xA7` |
+| GPU / its clocks / its SMMU | `0x03D00000` / `0x03D90000` / `0x03DA0000` | `0x14C` |
 | Interrupt controller (GICv3) | `0x17200000` | |
 | Timer block | `0x17420000` | |
 | Power bus (SPMI arbiter v7), core / config | `0x0C400000` / `0x0C42D000` | |
@@ -30,4 +32,4 @@
 
 IDs that Windows' built-in drivers match: USB `ACPI\PNP0D15`, eMMC `ACPI\QCOM24BF`.
 
-More in [usb.md](usb.md), [power.md](power.md) and [touch.md](touch.md).
+More in [usb.md](usb.md), [power.md](power.md), [gpu.md](gpu.md) and [touch.md](touch.md).

@@ -16,3 +16,8 @@ reboot_app/out/
 # Microsoft's, get_devcon.ps1 downloads it
 install/devcon.exe
 __pycache__/
+
+# Holds Qualcomm's GPU firmware, uefi/gpu/mkfw.py makes it
+GpuFw.h
+*.fw
+graphics/out/

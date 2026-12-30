@@ -1,0 +1,1150 @@
+diff --git a/include/drm-uapi/drm.h b/include/drm-uapi/drm.h
+index ceb0f9e..ee91b91 100644
+--- a/include/drm-uapi/drm.h
++++ b/include/drm-uapi/drm.h
+@@ -47,6 +47,12 @@ typedef unsigned int drm_handle_t;
+ #include <sys/types.h>
+ #if defined(__GNU__)
+ #include <sys/ioctl.h>
++#elif defined(_WIN32)
++/* Only the types and fourccs are used, never the ioctls. */
++#define _IO(x, y) 0
++#define _IOR(x, y, t) 0
++#define _IOW(x, y, t) 0
++#define _IOWR(x, y, t) 0
+ #else
+ #include <sys/ioccom.h>
+ #endif
+diff --git a/src/freedreno/ir3/ir3_lexer.l b/src/freedreno/ir3/ir3_lexer.l
+index 8cb4b3b..1c64e3e 100644
+--- a/src/freedreno/ir3/ir3_lexer.l
++++ b/src/freedreno/ir3/ir3_lexer.l
+@@ -34,6 +34,21 @@ extern YYSTYPE ir3_yylval;
+ extern void *ir3_parser_dead_ctx;
+ extern char *current_line;
+ 
++#ifdef _WIN32
++static int getline(char **line, size_t *len, FILE *f)
++{
++  size_t n = 0;
++  while (fgets(*line + n, *len - n, f)) {
++    n += strlen(*line + n);
++    if (n && (*line)[n - 1] == '\n')
++      break;
++    if (n + 1 == *len)
++      *line = realloc(*line, *len *= 2);
++  }
++  return n ? (int)n : -1;
++}
++#endif
++
+ const char *input_buffer = NULL;
+ size_t input_buffer_len = 256;
+ 
+diff --git a/src/freedreno/vulkan/ahlogpu_ioctl.h b/src/freedreno/vulkan/ahlogpu_ioctl.h
+new file mode 100644
+index 0000000..7f3537e
+--- /dev/null
++++ b/src/freedreno/vulkan/ahlogpu_ioctl.h
+@@ -0,0 +1,76 @@
++/* SPDX-License-Identifier: MIT
++ *
++ * Private interface between a user mode Adreno driver and the small Windows
++ * kernel driver. One GPU, one ring, one GPU address space for everybody.
++ * Seqnos count ring submissions of all processes, 32 bit, wrapping.
++ */
++#ifndef AHLOGPU_IOCTL_H
++#define AHLOGPU_IOCTL_H
++
++#define AHLOGPU_DEVICE_PATH "\\\\.\\AhloGpu"
++#define AHLOGPU_ABI_VERSION 1u
++
++#define AHLOGPU_CTL(n) CTL_CODE(0x8000u + 0x613u, 0x800u + (n), METHOD_BUFFERED, FILE_ANY_ACCESS)
++#define IOCTL_AHLOGPU_INFO   AHLOGPU_CTL(0) /* out: ahlogpu_info */
++#define IOCTL_AHLOGPU_ALLOC  AHLOGPU_CTL(1) /* in/out: ahlogpu_alloc */
++#define IOCTL_AHLOGPU_FREE   AHLOGPU_CTL(2) /* in: ahlogpu_free */
++#define IOCTL_AHLOGPU_SUBMIT AHLOGPU_CTL(3) /* in: ahlogpu_submit + IBs, out: ahlogpu_submit */
++#define IOCTL_AHLOGPU_WAIT   AHLOGPU_CTL(4) /* in: ahlogpu_wait; pends, STATUS_IO_TIMEOUT if too late */
++#define IOCTL_AHLOGPU_STATUS AHLOGPU_CTL(5) /* out: ahlogpu_status */
++
++struct ahlogpu_info {
++   uint32_t abi_version;
++   uint32_t chip_id;          /* 0x06010300 */
++   uint32_t gmem_size;
++   uint32_t highest_bank_bit; /* must match what the driver programs */
++   uint32_t ubwc_swizzle;
++   uint32_t macrotile_mode;
++   uint64_t gmem_base;        /* UCHE_GMEM_RANGE_MIN */
++   uint64_t uche_trap_base;
++   uint64_t va_start;
++   uint64_t va_size;
++   uint32_t io_coherent;      /* 1: GPU snoops CPU caches for WRITEBACK BOs */
++   uint32_t pad;
++};
++
++#define AHLOGPU_BO_WRITEBACK 1u /* cached and snooped; otherwise write combined */
++#define AHLOGPU_BO_GPU_RO    2u
++#define AHLOGPU_BO_LOW4G     4u /* GPU address range does not cross a 4 GiB line */
++
++struct ahlogpu_alloc {
++   uint64_t size;
++   uint64_t align;
++   uint32_t flags;
++   uint32_t handle;           /* out, small dense integers starting at 1 */
++   uint64_t iova;             /* out */
++   uint64_t cpu;              /* out, address in the calling process */
++};
++
++struct ahlogpu_free {
++   uint32_t handle;           /* memory goes away once the GPU is done with it */
++};
++
++struct ahlogpu_ib {
++   uint64_t iova;
++   uint32_t size_dwords;
++   uint32_t pad;
++};
++
++struct ahlogpu_submit {
++   uint32_t ib_count;
++   uint32_t seqno;            /* out */
++   /* struct ahlogpu_ib ibs[ib_count] follow */
++};
++
++struct ahlogpu_wait {
++   uint32_t seqno;
++   uint32_t timeout_ms;       /* ~0u: forever */
++};
++
++struct ahlogpu_status {
++   uint32_t retired_seqno;
++   uint32_t fault_count;      /* hangs and SMMU faults since the driver started */
++   uint64_t gpu_ticks;        /* CP_ALWAYS_ON_COUNTER, 19.2 MHz */
++};
++
++#endif
+diff --git a/src/freedreno/vulkan/meson.build b/src/freedreno/vulkan/meson.build
+index 2b5eafe..66da264 100644
+--- a/src/freedreno/vulkan/meson.build
++++ b/src/freedreno/vulkan/meson.build
+@@ -119,6 +119,12 @@ if system_has_kms_drm and not with_platform_android
+   tu_wsi = true
+ endif
+ 
++if with_platform_windows
++  libtu_files += files('tu_knl_win.cc')
++  tu_deps += cpp.find_library('ws2_32')
++  tu_wsi = true
++endif
++
+ if tu_wsi
+   libtu_files += 'tu_wsi.cc'
+ endif
+@@ -202,6 +208,7 @@ endif
+ libvulkan_freedreno = shared_library(
+   'vulkan_freedreno',
+   [libtu_files, tu_drirc, tu_entrypoints, tu_tracepoints, freedreno_xml_header_files, sha1_h, u_format_pack_h, bvh_spv],
++  vs_module_defs : host_machine.system() == 'windows' ? vulkan_api_def : [],
+   include_directories : libtu_includes,
+   link_with : [
+     libfreedreno_ir3,
+@@ -228,6 +235,7 @@ libvulkan_freedreno = shared_library(
+   gnu_symbol_visibility : 'hidden',
+   link_args : [vulkan_icd_link_args, ld_args_bsymbolic, ld_args_gc_sections, ld_args_build_id],
+   link_depends : vulkan_icd_link_depends,
++  name_prefix : host_machine.system() == 'windows' ? '' : [],
+   install : true,
+ )
+ 
+diff --git a/src/freedreno/vulkan/tu_cs_breadcrumbs.cc b/src/freedreno/vulkan/tu_cs_breadcrumbs.cc
+index 584583e..03cbede 100644
+--- a/src/freedreno/vulkan/tu_cs_breadcrumbs.cc
++++ b/src/freedreno/vulkan/tu_cs_breadcrumbs.cc
+@@ -3,10 +3,15 @@
+  * SPDX-License-Identifier: MIT
+  */
+ 
++#ifdef _WIN32
++#include <winsock2.h>
++#else
+ #include <arpa/inet.h>
+ #include <netinet/in.h>
+-#include <pthread.h>
+ #include <sys/socket.h>
++#endif
++
++#include "c11/threads.h"
+ 
+ #include "tu_cs.h"
+ #include "tu_device.h"
+@@ -32,14 +37,14 @@ struct breadcrumbs_context
+    uint32_t breadcrumb_breakpoint_hits;
+ 
+    bool thread_stop;
+-   pthread_t breadcrumbs_thread;
++   thrd_t breadcrumbs_thread;
+ 
+    struct tu_device *device;
+ 
+    uint32_t breadcrumb_idx;
+ };
+ 
+-static void *
++static int
+ sync_gpu_with_cpu(void *_job)
+ {
+    struct breadcrumbs_context *ctx = static_cast<struct breadcrumbs_context *>(_job);
+@@ -51,7 +56,7 @@ sync_gpu_with_cpu(void *_job)
+ 
+    if (s < 0) {
+       mesa_loge("TU_BREADCRUMBS: Error while creating socket");
+-      return NULL;
++      return 0;
+    }
+ 
+    struct sockaddr_in to_addr;
+@@ -70,7 +75,7 @@ sync_gpu_with_cpu(void *_job)
+          last_breadcrumb = current_breadcrumb;
+ 
+          uint32_t data = htonl(last_breadcrumb);
+-         if (sendto(s, &data, sizeof(data), 0, reinterpret_cast<struct sockaddr *>(&to_addr),
++         if (sendto(s, reinterpret_cast<const char *>(&data), sizeof(data), 0, reinterpret_cast<struct sockaddr *>(&to_addr),
+                     sizeof(to_addr)) < 0) {
+             mesa_loge("TU_BREADCRUMBS: sendto failed");
+             goto fail;
+@@ -92,9 +97,13 @@ sync_gpu_with_cpu(void *_job)
+    }
+ 
+ fail:
++#ifdef _WIN32
++   closesocket(s);
++#else
+    close(s);
++#endif
+ 
+-   return NULL;
++   return 0;
+ }
+ 
+ /* Same as tu_cs_emit_pkt7 but without instrumentation */
+@@ -138,7 +147,7 @@ tu_breadcrumbs_init(struct tu_device *device)
+    global->breadcrumb_cpu_sync_seqno = 0;
+    global->breadcrumb_gpu_sync_seqno = 0;
+ 
+-   pthread_create(&ctx->breadcrumbs_thread, NULL, sync_gpu_with_cpu, ctx);
++   thrd_create(&ctx->breadcrumbs_thread, sync_gpu_with_cpu, ctx);
+ }
+ 
+ void
+@@ -149,7 +158,7 @@ tu_breadcrumbs_finish(struct tu_device *device)
+       return;
+ 
+    ctx->thread_stop = true;
+-   pthread_join(ctx->breadcrumbs_thread, NULL);
++   thrd_join(ctx->breadcrumbs_thread, NULL);
+ 
+    free(ctx);
+ }
+diff --git a/src/freedreno/vulkan/tu_device.cc b/src/freedreno/vulkan/tu_device.cc
+index f113cd5..fd62e62 100644
+--- a/src/freedreno/vulkan/tu_device.cc
++++ b/src/freedreno/vulkan/tu_device.cc
+@@ -22,6 +22,7 @@
+ 
+ #include "common/freedreno_stompable_regs.h"
+ /* for fd_get_driver/device_uuid() */
++#include "util/detect_os.h"
+ #include "util/cache_ops.h"
+ #include "util/disk_cache.h"
+ #include "util/driconf.h"
+@@ -160,6 +161,9 @@ static const struct vk_instance_extension_table tu_instance_extensions_supported
+ #ifdef TU_USE_WSI_PLATFORM
+    .KHR_get_surface_capabilities2       = true,
+    .KHR_surface                         = true,
++#ifdef VK_USE_PLATFORM_WIN32_KHR
++   .KHR_win32_surface                   = true,
++#endif
+    .KHR_surface_maintenance1            = true,
+    .KHR_surface_protected_capabilities  = true,
+ #endif
+@@ -445,6 +449,21 @@ get_device_extensions(const struct tu_physical_device *device,
+       .VALVE_fragment_density_map_layered = device->info->props.has_hw_multiview,
+       .VALVE_mutable_descriptor_type = true,
+    } };
++
++#ifdef _WIN32
++   /* No file descriptors, no DRM, and memory is mapped by the kernel driver. */
++   ext->KHR_external_fence_fd = false;
++   ext->KHR_external_memory_fd = false;
++   ext->KHR_external_semaphore_fd = false;
++   ext->EXT_external_memory_dma_buf = false;
++   ext->EXT_image_drm_format_modifier = false;
++   ext->EXT_queue_family_foreign = false;
++   ext->EXT_physical_device_drm = false;
++   ext->EXT_map_memory_placed = false;
++   /* The win32 swapchain has no wait_for_present. */
++   ext->KHR_present_wait = false;
++   ext->KHR_present_wait2 = false;
++#endif
+ }
+ 
+ static void
+@@ -660,7 +679,7 @@ tu_get_features(struct tu_physical_device *pdevice,
+    features->presentId = true;
+ 
+    /* VK_KHR_present_wait */
+-   features->presentWait = true;
++   features->presentWait = !DETECT_OS_WINDOWS;
+ #endif
+ 
+    /* VK_KHR_shader_clock */
+@@ -908,7 +927,7 @@ tu_get_features(struct tu_physical_device *pdevice,
+    features->presentId2 = true;
+ 
+    /* VK_KHR_present_wait2 */
+-   features->presentWait2 = true;
++   features->presentWait2 = !DETECT_OS_WINDOWS;
+ #endif
+ 
+    /* VK_EXT_texel_buffer_alignment */
+@@ -1850,7 +1869,11 @@ tu_physical_device_init(struct tu_physical_device *device,
+     * exposes a single device.
+     */
+    device->memory_budget = vk_memory_budget_acquire(
++#ifdef _WIN32
++      0);
++#else
+       makedev(device->local_major, device->local_minor));
++#endif
+    if (!device->memory_budget) {
+       result = vk_startup_errorf(instance, VK_ERROR_OUT_OF_HOST_MEMORY,
+                                  "memory budget alloc fail");
+@@ -1956,7 +1979,8 @@ tu_physical_device_finish(struct tu_physical_device *device)
+    tu_wsi_finish(device);
+ #endif
+ 
+-   close(device->local_fd);
++   if (device->local_fd != -1)
++      close(device->local_fd);
+    if (device->master_fd != -1)
+       close(device->master_fd);
+ 
+@@ -2036,8 +2060,10 @@ tu_CreateInstance(const VkInstanceCreateInfo *pCreateInfo,
+       return vk_error(NULL, result);
+    }
+ 
++#ifndef _WIN32
+    instance->vk.physical_devices.try_create_for_drm =
+       tu_physical_device_try_create;
++#endif
+    instance->vk.physical_devices.enumerate = tu_enumerate_devices;
+    instance->vk.physical_devices.destroy = tu_destroy_physical_device;
+ 
+diff --git a/src/freedreno/vulkan/tu_knl.cc b/src/freedreno/vulkan/tu_knl.cc
+index e2b0a14..e8a9851 100644
+--- a/src/freedreno/vulkan/tu_knl.cc
++++ b/src/freedreno/vulkan/tu_knl.cc
+@@ -16,7 +16,9 @@
+ #include <sys/sysmacros.h>
+ #endif
+ 
++#ifndef _WIN32
+ #include <sys/mman.h>
++#endif
+ 
+ #ifdef HAVE_LIBDRM
+ #include <xf86drmMode.h>
+@@ -157,6 +159,7 @@ tu_bo_unmap(struct tu_device *dev, struct tu_bo *bo, bool reserve)
+ 
+    TU_RMV(bo_unmap, dev, bo);
+ 
++#ifndef _WIN32 /* never_unmap is always set there */
+    if (reserve) {
+       void *map = mmap(bo->map, bo->size, PROT_NONE,
+                  MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0);
+@@ -166,6 +169,7 @@ tu_bo_unmap(struct tu_device *dev, struct tu_bo *bo, bool reserve)
+    } else {
+       munmap(bo->map, bo->size);
+    }
++#endif
+ 
+    bo->map = NULL;
+ 
+@@ -358,6 +362,7 @@ tu_queue_submit(struct tu_queue *queue, void *submit,
+                                                      u_trace_submission_data);
+ }
+ 
++#ifndef _WIN32 /* see tu_knl_win.cc */
+ /**
+  * Enumeration entrypoint specific to non-drm devices (ie. kgsl)
+  */
+@@ -526,3 +531,4 @@ out:
+ 
+    return result;
+ }
++#endif /* !_WIN32 */
+diff --git a/src/freedreno/vulkan/tu_knl_win.cc b/src/freedreno/vulkan/tu_knl_win.cc
+new file mode 100644
+index 0000000..b2c24b0
+--- /dev/null
++++ b/src/freedreno/vulkan/tu_knl_win.cc
+@@ -0,0 +1,601 @@
++/*
++ * SPDX-License-Identifier: MIT
++ *
++ * Backend for a small private Windows kernel driver, see ahlogpu_ioctl.h.
++ *
++ * The kernel driver has one ring for everybody and executes it in order, so a
++ * GPU side wait on an already submitted seqno never needs any work.
++ *
++ * AHLOGPU_NULL=1 replaces the kernel driver with one that accepts everything
++ * and draws nothing, to test loading, feature checks and compiling shaders on
++ * any PC.
++ */
++
++#include <windows.h>
++#include <winioctl.h>
++
++#include "util/os_time.h"
++#include "util/timespec.h"
++#include "util/u_debug.h"
++#include "util/u_dynarray.h"
++#include "vk_util.h"
++
++#include "tu_cs.h"
++#include "tu_device.h"
++#include "tu_knl.h"
++#include "tu_queue.h"
++#include "tu_rmv.h"
++
++#include "ahlogpu_ioctl.h"
++
++/* There is only one GPU, so one connection for the whole process. */
++static HANDLE win_dev = INVALID_HANDLE_VALUE;
++static bool win_null;
++static struct ahlogpu_info win_info;
++
++static uint32_t null_seqno, null_handle;
++
++static bool
++null_ioctl(DWORD code, void *in, void *out)
++{
++   switch (code) {
++   case IOCTL_AHLOGPU_INFO:
++      *static_cast<struct ahlogpu_info *>(out) = (struct ahlogpu_info) {
++         .abi_version = AHLOGPU_ABI_VERSION,
++         .chip_id = (uint32_t) debug_get_num_option("AHLOGPU_NULL_CHIP", 0x06010300),
++         .gmem_size = 132 * 1024,
++         .highest_bank_bit = 13,
++         .ubwc_swizzle = 0x7,
++         .macrotile_mode = 0,
++         .gmem_base = 0x100000,
++         .uche_trap_base = 0x1fffffffff000ull,
++         .va_start = 0x100000000ull,
++         .va_size = 0x4000000000ull,
++         .io_coherent = 1,
++      };
++      return true;
++   case IOCTL_AHLOGPU_ALLOC: {
++      auto a = static_cast<struct ahlogpu_alloc *>(out);
++      void *p = VirtualAlloc(NULL, a->size, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
++      if (!p)
++         return false;
++      a->handle = p_atomic_inc_return(&null_handle);
++      a->cpu = a->iova = (uintptr_t) p;
++      return true;
++   }
++   case IOCTL_AHLOGPU_SUBMIT:
++      static_cast<struct ahlogpu_submit *>(out)->seqno = p_atomic_inc_return(&null_seqno);
++      return true;
++   case IOCTL_AHLOGPU_STATUS:
++      *static_cast<struct ahlogpu_status *>(out) = (struct ahlogpu_status) {
++         .retired_seqno = p_atomic_read(&null_seqno),
++         .gpu_ticks = (uint64_t) os_time_get_nano() * 12 / 625,
++      };
++      return true;
++   default:
++      return true;
++   }
++}
++
++static bool
++win_ioctl(DWORD code, void *in, DWORD in_size, void *out, DWORD out_size)
++{
++   if (win_null)
++      return null_ioctl(code, in, out);
++
++   /* Overlapped, as a synchronous handle would hold back every submit of the
++    * process while one thread waits for the GPU.
++    */
++   OVERLAPPED ov = { .hEvent = CreateEventA(NULL, TRUE, FALSE, NULL) };
++   DWORD done = 0;
++   if (!ov.hEvent)
++      return false;
++   bool ok = DeviceIoControl(win_dev, code, in, in_size, out, out_size, &done, &ov);
++   if (!ok && GetLastError() == ERROR_IO_PENDING)
++      ok = GetOverlappedResult(win_dev, &ov, &done, TRUE);
++   DWORD err = GetLastError();
++   CloseHandle(ov.hEvent);
++   SetLastError(err);
++   return ok && done == out_size;
++}
++
++static int
++win_submitqueue_new(struct tu_device *dev, struct tu_queue *queue)
++{
++   queue->msm_queue_id = 0;
++   return 0;
++}
++
++static void
++win_submitqueue_close(struct tu_device *dev, struct tu_queue *queue)
++{
++}
++
++static VkResult
++win_bo_init(struct tu_device *dev,
++            struct vk_object_base *base,
++            struct tu_bo **out_bo,
++            uint64_t size,
++            uint64_t align,
++            uint64_t client_iova,
++            VkMemoryPropertyFlags mem_property,
++            enum tu_bo_alloc_flags flags,
++            struct tu_sparse_vma *lazy_vma,
++            const char *name)
++{
++   struct ahlogpu_alloc req = {
++      .size = size,
++      .align = MAX2(align, os_page_size),
++   };
++
++   if (client_iova || lazy_vma)
++      return vk_error(dev, VK_ERROR_OUT_OF_DEVICE_MEMORY);
++
++   if (mem_property & VK_MEMORY_PROPERTY_HOST_CACHED_BIT)
++      req.flags |= AHLOGPU_BO_WRITEBACK;
++   if (flags & TU_BO_ALLOC_GPU_READ_ONLY)
++      req.flags |= AHLOGPU_BO_GPU_RO;
++   if (flags & TU_BO_ALLOC_NO_32B_ROLLOVER)
++      req.flags |= AHLOGPU_BO_LOW4G;
++
++   if (!win_ioctl(IOCTL_AHLOGPU_ALLOC, &req, sizeof(req), &req, sizeof(req)))
++      return vk_errorf(dev, VK_ERROR_OUT_OF_DEVICE_MEMORY,
++                       "ALLOC of %" PRIu64 " bytes failed (%lu)", size, GetLastError());
++
++   struct tu_bo *bo = tu_device_lookup_bo(dev, req.handle);
++   assert(bo && bo->gem_handle == 0);
++
++   *bo = (struct tu_bo) {
++      .gem_handle = req.handle,
++      .size = size,
++      .iova = req.iova,
++      .map = reinterpret_cast<void *>(static_cast<uintptr_t>(req.cpu)),
++      .name = tu_debug_bos_add(dev, size, name),
++      .refcnt = 1,
++      /* The kernel driver maps it once, for as long as the BO lives. */
++      .never_unmap = true,
++      .base = base,
++   };
++
++   tu_dump_bo_init(dev, bo);
++   *out_bo = bo;
++
++   TU_RMV(bo_allocate, dev, bo);
++   if (flags & TU_BO_ALLOC_INTERNAL_RESOURCE) {
++      TU_RMV(internal_resource_create, dev, bo);
++      TU_RMV(resource_name, dev, bo, name);
++   }
++
++   return VK_SUCCESS;
++}
++
++static VkResult
++win_bo_init_dmabuf(struct tu_device *dev, struct tu_bo **out_bo, uint64_t size,
++                   uint64_t align, enum tu_bo_alloc_flags flags, int fd)
++{
++   return vk_error(dev, VK_ERROR_INVALID_EXTERNAL_HANDLE);
++}
++
++static int
++win_bo_export_dmabuf(struct tu_device *dev, struct tu_bo *bo)
++{
++   return -1;
++}
++
++static VkResult
++win_bo_map(struct tu_device *dev, struct tu_bo *bo, void *placed_addr)
++{
++   /* Always mapped, so only reached for a placed address. */
++   return vk_error(dev, VK_ERROR_MEMORY_MAP_FAILED);
++}
++
++static void
++win_bo_allow_dump(struct tu_device *dev, struct tu_bo *bo)
++{
++}
++
++static void
++win_bo_finish(struct tu_device *dev, struct tu_bo *bo)
++{
++   assert(bo->gem_handle);
++
++   if (!p_atomic_dec_zero(&bo->refcnt))
++      return;
++
++   tu_debug_bos_del(dev, bo);
++   tu_dump_bo_del(dev, bo);
++   TU_RMV(bo_destroy, dev, bo);
++
++   struct ahlogpu_free req = { .handle = bo->gem_handle };
++   if (win_null)
++      VirtualFree(bo->map, 0, MEM_RELEASE);
++
++   /* The handle can be reused as soon as the ioctl returns. */
++   memset(bo, 0, sizeof(*bo));
++   win_ioctl(IOCTL_AHLOGPU_FREE, &req, sizeof(req), NULL, 0);
++}
++
++static VkResult
++win_sparse_vma_init(struct tu_device *dev, struct vk_object_base *base,
++                    struct tu_sparse_vma *out_vma, uint64_t *out_iova,
++                    enum tu_sparse_vma_flags flags, uint64_t size,
++                    uint64_t align, uint64_t client_iova)
++{
++   return vk_error(dev, VK_ERROR_FEATURE_NOT_PRESENT);
++}
++
++static void
++win_sparse_vma_finish(struct tu_device *dev, struct tu_sparse_vma *vma)
++{
++}
++
++/* Sync objects: nothing, signaled, or "signaled once this seqno retired". */
++
++enum win_sync_state {
++   WIN_SYNC_UNSIGNALED,
++   WIN_SYNC_SIGNALED,
++   WIN_SYNC_SEQNO,
++};
++
++struct win_sync {
++   struct vk_sync vk;
++   enum win_sync_state state;
++   uint32_t seqno;
++};
++
++static VkResult
++win_wait_seqno(struct tu_device *dev, uint32_t seqno, uint64_t abs_timeout_ns)
++{
++   uint32_t ms = ~0u;
++   if (abs_timeout_ns < INT64_MAX) {
++      uint64_t now = os_time_get_nano();
++      uint64_t rel = abs_timeout_ns > now ? abs_timeout_ns - now : 0;
++      ms = MIN2(DIV_ROUND_UP(rel, 1000000ull), 0xfffffffeull);
++   }
++
++   struct ahlogpu_wait req = { .seqno = seqno, .timeout_ms = ms };
++   if (win_ioctl(IOCTL_AHLOGPU_WAIT, &req, sizeof(req), NULL, 0))
++      return VK_SUCCESS;
++
++   DWORD err = GetLastError();
++   if (err == WAIT_TIMEOUT || err == ERROR_SEM_TIMEOUT || err == ERROR_TIMEOUT)
++      return VK_TIMEOUT;
++   return vk_device_set_lost(&dev->vk, "wait for seqno %u failed (%lu)", seqno, err);
++}
++
++static VkResult
++win_sync_init(struct vk_device *device, struct vk_sync *sync, uint64_t initial_value)
++{
++   struct win_sync *s = container_of(sync, struct win_sync, vk);
++   s->state = initial_value ? WIN_SYNC_SIGNALED : WIN_SYNC_UNSIGNALED;
++   return VK_SUCCESS;
++}
++
++static void
++win_sync_finish(struct vk_device *device, struct vk_sync *sync)
++{
++}
++
++static VkResult
++win_sync_signal(struct vk_device *device, struct vk_sync *sync, uint64_t value)
++{
++   container_of(sync, struct win_sync, vk)->state = WIN_SYNC_SIGNALED;
++   return VK_SUCCESS;
++}
++
++static VkResult
++win_sync_reset(struct vk_device *device, struct vk_sync *sync)
++{
++   container_of(sync, struct win_sync, vk)->state = WIN_SYNC_UNSIGNALED;
++   return VK_SUCCESS;
++}
++
++static VkResult
++win_sync_move(struct vk_device *device, struct vk_sync *dst, struct vk_sync *src)
++{
++   struct win_sync *d = container_of(dst, struct win_sync, vk);
++   struct win_sync *s = container_of(src, struct win_sync, vk);
++   d->state = s->state;
++   d->seqno = s->seqno;
++   s->state = WIN_SYNC_UNSIGNALED;
++   return VK_SUCCESS;
++}
++
++static VkResult
++win_sync_wait_many(struct vk_device *_device, uint32_t wait_count,
++                   const struct vk_sync_wait *waits,
++                   enum vk_sync_wait_flags wait_flags, uint64_t abs_timeout_ns)
++{
++   struct tu_device *dev = container_of(_device, struct tu_device, vk);
++   const bool any = wait_flags & VK_SYNC_WAIT_ANY;
++   const bool pending = wait_flags & VK_SYNC_WAIT_PENDING;
++   bool have_seqno, resolved;
++   uint32_t seqno = 0;
++
++   if (!wait_count)
++      return VK_SUCCESS;
++
++   /* First until enough of them have been submitted, then for one seqno: the
++    * earliest for "any", the latest for "all", as the ring runs in order.
++    */
++   mtx_lock(&dev->submit_mutex);
++   while (true) {
++      uint32_t missing = 0, signaled = 0;
++      have_seqno = false;
++      for (uint32_t i = 0; i < wait_count; i++) {
++         struct win_sync *s = container_of(waits[i].sync, struct win_sync, vk);
++         if (s->state == WIN_SYNC_UNSIGNALED) {
++            missing++;
++         } else if (s->state == WIN_SYNC_SIGNALED) {
++            signaled++;
++         } else if (!have_seqno || tu_fence_before(s->seqno, seqno) == any) {
++            have_seqno = true;
++            seqno = s->seqno;
++         }
++      }
++      if (any && signaled)
++         have_seqno = false;
++      resolved = any ? missing < wait_count : !missing;
++      if (resolved || os_time_get_nano() >= abs_timeout_ns)
++         break;
++
++      if (abs_timeout_ns >= INT64_MAX) {
++         u_cnd_monotonic_wait(&dev->timeline_cond, &dev->submit_mutex);
++      } else {
++         struct timespec abstime;
++         timespec_from_nsec(&abstime, abs_timeout_ns);
++         u_cnd_monotonic_timedwait(&dev->timeline_cond, &dev->submit_mutex, &abstime);
++      }
++   }
++   mtx_unlock(&dev->submit_mutex);
++
++   if (!resolved)
++      return VK_TIMEOUT;
++   if (pending || !have_seqno)
++      return VK_SUCCESS;
++   return win_wait_seqno(dev, seqno, abs_timeout_ns);
++}
++
++static const struct vk_sync_type win_sync_type = {
++   .size = sizeof(struct win_sync),
++   .features = static_cast<enum vk_sync_features>(
++      VK_SYNC_FEATURE_BINARY |
++      VK_SYNC_FEATURE_GPU_WAIT |
++      VK_SYNC_FEATURE_GPU_MULTI_WAIT |
++      VK_SYNC_FEATURE_CPU_WAIT |
++      VK_SYNC_FEATURE_CPU_RESET |
++      VK_SYNC_FEATURE_CPU_SIGNAL |
++      VK_SYNC_FEATURE_WAIT_ANY |
++      VK_SYNC_FEATURE_WAIT_PENDING),
++   .init = win_sync_init,
++   .finish = win_sync_finish,
++   .signal = win_sync_signal,
++   .reset = win_sync_reset,
++   .move = win_sync_move,
++   .wait_many = win_sync_wait_many,
++};
++
++/* Submission: struct ahlogpu_submit followed by the IBs. */
++
++static void *
++win_submit_create(struct tu_device *dev)
++{
++   auto submit = static_cast<struct util_dynarray *>(
++      vk_zalloc(&dev->vk.alloc, sizeof(struct util_dynarray), 8,
++                VK_SYSTEM_ALLOCATION_SCOPE_DEVICE));
++   if (submit) {
++      util_dynarray_init(submit, NULL);
++      util_dynarray_append(submit, ((struct ahlogpu_submit) {}));
++   }
++   return submit;
++}
++
++static void
++win_submit_finish(struct tu_device *dev, void *_submit)
++{
++   util_dynarray_fini(static_cast<struct util_dynarray *>(_submit));
++   vk_free(&dev->vk.alloc, _submit);
++}
++
++static void
++win_submit_add_entries(struct tu_device *dev, void *_submit,
++                       struct tu_cs_entry *entries, unsigned num_entries)
++{
++   auto submit = static_cast<struct util_dynarray *>(_submit);
++   for (unsigned i = 0; i < num_entries; i++) {
++      if (!entries[i].size)
++         continue;
++      struct ahlogpu_ib ib = {
++         .iova = entries[i].bo->iova + entries[i].offset,
++         .size_dwords = static_cast<uint32_t>(entries[i].size / 4),
++      };
++      util_dynarray_append(submit, ib);
++   }
++}
++
++static void
++win_submit_add_bind(struct tu_device *dev, void *_submit,
++                    struct tu_sparse_vma *vma, uint64_t vma_offset,
++                    struct tu_bo *bo, uint64_t bo_offset, uint64_t size)
++{
++   UNREACHABLE("sparse is not exposed");
++}
++
++static VkResult
++win_queue_submit(struct tu_queue *queue, void *_submit,
++                 struct vk_sync_wait *waits, uint32_t wait_count,
++                 struct vk_sync_signal *signals, uint32_t signal_count,
++                 struct tu_u_trace_submission_data *u_trace_submission_data)
++{
++   auto submit = static_cast<struct util_dynarray *>(_submit);
++   auto req = static_cast<struct ahlogpu_submit *>(submit->data);
++   const uint32_t ib_count =
++      (submit->size - sizeof(*req)) / sizeof(struct ahlogpu_ib);
++
++   if (ib_count) {
++      req->ib_count = ib_count;
++      struct ahlogpu_submit reply;
++      if (!win_ioctl(IOCTL_AHLOGPU_SUBMIT, submit->data, submit->size,
++                     &reply, sizeof(reply)))
++         return vk_device_set_lost(&queue->device->vk, "submit failed (%lu)",
++                                   GetLastError());
++      p_atomic_set(&queue->fence, static_cast<int>(reply.seqno));
++      queue->sparse_queue_id = 1; /* something was submitted, fence is valid */
++   }
++
++   /* Without IBs the signals follow the last submission, which comes after
++    * everything this submission could be waiting for.
++    */
++   for (uint32_t i = 0; i < signal_count; i++) {
++      struct win_sync *s = container_of(signals[i].sync, struct win_sync, vk);
++      s->seqno = static_cast<uint32_t>(queue->fence);
++      s->state = queue->sparse_queue_id ? WIN_SYNC_SEQNO : WIN_SYNC_SIGNALED;
++   }
++
++   return VK_SUCCESS;
++}
++
++static VkResult
++win_queue_wait_fence(struct tu_queue *queue, uint32_t fence, uint64_t timeout_ns)
++{
++   return win_wait_seqno(queue->device, fence,
++                         os_time_get_absolute_timeout(timeout_ns));
++}
++
++static VkResult
++win_device_init(struct tu_device *dev)
++{
++   dev->fd = -1;
++   struct ahlogpu_status status = {};
++   win_ioctl(IOCTL_AHLOGPU_STATUS, NULL, 0, &status, sizeof(status));
++   dev->fault_count = status.fault_count;
++   return VK_SUCCESS;
++}
++
++static void
++win_device_finish(struct tu_device *dev)
++{
++}
++
++static int
++win_device_get_gpu_timestamp(struct tu_device *dev, uint64_t *ts)
++{
++   struct ahlogpu_status status;
++   if (!win_ioctl(IOCTL_AHLOGPU_STATUS, NULL, 0, &status, sizeof(status)))
++      return -1;
++   *ts = status.gpu_ticks;
++   return 0;
++}
++
++static int
++win_device_get_suspend_count(struct tu_device *dev, uint64_t *suspend_count)
++{
++   *suspend_count = 0;
++   return 0;
++}
++
++static VkResult
++win_device_check_status(struct tu_device *dev)
++{
++   struct ahlogpu_status status;
++   if (!win_ioctl(IOCTL_AHLOGPU_STATUS, NULL, 0, &status, sizeof(status)) ||
++       status.fault_count != dev->fault_count)
++      return vk_device_set_lost(&dev->vk, "GPU faulted or hung");
++   return VK_SUCCESS;
++}
++
++static const struct tu_knl win_knl_funcs = {
++   .name = "ahlogpu",
++
++   .device_init = win_device_init,
++   .device_finish = win_device_finish,
++   .device_get_gpu_timestamp = win_device_get_gpu_timestamp,
++   .device_get_suspend_count = win_device_get_suspend_count,
++   .device_check_status = win_device_check_status,
++   .submitqueue_new = win_submitqueue_new,
++   .submitqueue_close = win_submitqueue_close,
++   .bo_init = win_bo_init,
++   .bo_init_dmabuf = win_bo_init_dmabuf,
++   .bo_export_dmabuf = win_bo_export_dmabuf,
++   .bo_map = win_bo_map,
++   .bo_allow_dump = win_bo_allow_dump,
++   .bo_finish = win_bo_finish,
++   .submit_create = win_submit_create,
++   .submit_finish = win_submit_finish,
++   .submit_add_entries = win_submit_add_entries,
++   .submit_add_bind = win_submit_add_bind,
++   .queue_submit = win_queue_submit,
++   .queue_wait_fence = win_queue_wait_fence,
++   .sparse_vma_init = win_sparse_vma_init,
++   .sparse_vma_finish = win_sparse_vma_finish,
++};
++
++VkResult
++tu_enumerate_devices(struct vk_instance *vk_instance)
++{
++   struct tu_instance *instance =
++      container_of(vk_instance, struct tu_instance, vk);
++
++   if (!win_null && win_dev == INVALID_HANDLE_VALUE) {
++      win_null = debug_get_bool_option("AHLOGPU_NULL", false);
++      if (!win_null) {
++         win_dev = CreateFileA(AHLOGPU_DEVICE_PATH, GENERIC_READ | GENERIC_WRITE,
++                               0, NULL, OPEN_EXISTING, FILE_FLAG_OVERLAPPED, NULL);
++         if (win_dev == INVALID_HANDLE_VALUE)
++            return VK_ERROR_INCOMPATIBLE_DRIVER;
++      }
++   }
++
++   struct ahlogpu_info info;
++   if (!win_ioctl(IOCTL_AHLOGPU_INFO, NULL, 0, &info, sizeof(info)) ||
++       info.abi_version != AHLOGPU_ABI_VERSION)
++      return vk_startup_errorf(instance, VK_ERROR_INCOMPATIBLE_DRIVER,
++                               "the kernel driver has another version");
++   win_info = info;
++
++   struct tu_physical_device *device = static_cast<struct tu_physical_device *>(
++      vk_zalloc(&instance->vk.alloc, sizeof(*device), 8,
++                VK_SYSTEM_ALLOCATION_SCOPE_INSTANCE));
++   if (!device)
++      return vk_error(instance, VK_ERROR_OUT_OF_HOST_MEMORY);
++
++   device->instance = instance;
++   device->local_fd = device->master_fd = device->kgsl_dma_fd = -1;
++
++   device->dev_id.gpu_id = ((info.chip_id >> 24) & 0xff) * 100 +
++                           ((info.chip_id >> 16) & 0xff) * 10 +
++                           ((info.chip_id >> 8) & 0xff);
++   device->dev_id.chip_id = info.chip_id;
++   device->gmem_size = debug_get_num_option("TU_GMEM", info.gmem_size);
++   device->gmem_base = info.gmem_base;
++   device->uche_trap_base = info.uche_trap_base;
++   device->va_start = info.va_start;
++   device->va_size = info.va_size;
++   device->has_gpu_timestamp = true;
++   device->has_iova_align = true;
++   device->has_cached_coherent_memory = info.io_coherent;
++   device->submitqueue_priority_count = 1;
++   device->ubwc_config.highest_bank_bit = info.highest_bank_bit;
++   device->ubwc_config.bank_swizzle_levels = info.ubwc_swizzle;
++   device->ubwc_config.macrotile_mode =
++      static_cast<enum fdl_macrotile_mode>(info.macrotile_mode);
++
++   device->timeline_type = vk_sync_timeline_get_type(&win_sync_type);
++   device->sync_types[0] = &win_sync_type;
++   device->sync_types[1] = &device->timeline_type.sync;
++   device->sync_types[2] = NULL;
++
++   device->heap.size = tu_get_system_heap_size(device);
++   device->heap.flags = VK_MEMORY_HEAP_DEVICE_LOCAL_BIT;
++
++   instance->knl = &win_knl_funcs;
++
++   VkResult result = tu_physical_device_init(device, instance);
++   if (result != VK_SUCCESS) {
++      vk_free(&instance->vk.alloc, device);
++      return result;
++   }
++
++   list_addtail(&device->vk.link, &instance->vk.physical_devices.list);
++   return VK_SUCCESS;
++}
+diff --git a/src/freedreno/vulkan/tu_wsi.cc b/src/freedreno/vulkan/tu_wsi.cc
+index 4db6d5e..22df8f7 100644
+--- a/src/freedreno/vulkan/tu_wsi.cc
++++ b/src/freedreno/vulkan/tu_wsi.cc
+@@ -8,10 +8,11 @@
+ 
+ #include "tu_wsi.h"
+ 
+-#include "drm-uapi/drm_fourcc.h"
+ 
+ #include "vk_util.h"
++#ifdef HAVE_LIBDRM
+ #include "wsi_common_drm.h"
++#endif
+ 
+ #include "tu_device.h"
+ 
+@@ -38,7 +39,12 @@ tu_wsi_init(struct tu_physical_device *physical_device)
+ {
+    VkResult result;
+ 
+-   const struct wsi_device_options options = { .sw_device = false };
++   const struct wsi_device_options options = {
++#ifdef _WIN32
++      /* The CPU copies finished images into the window with GDI. */
++      .sw_device = true,
++#endif
++   };
+    result = wsi_device_init(&physical_device->wsi_device,
+                             tu_physical_device_to_handle(physical_device),
+                             tu_wsi_proc_addr,
+@@ -49,7 +55,9 @@ tu_wsi_init(struct tu_physical_device *physical_device)
+    if (result != VK_SUCCESS)
+       return result;
+ 
++#ifndef _WIN32
+    physical_device->wsi_device.supports_modifiers = true;
++#endif
+    physical_device->wsi_device.can_present_on_device =
+       tu_wsi_can_present_on_device;
+ 
+diff --git a/src/freedreno/vulkan/tu_wsi.h b/src/freedreno/vulkan/tu_wsi.h
+index db9de56..91f12ab 100644
+--- a/src/freedreno/vulkan/tu_wsi.h
++++ b/src/freedreno/vulkan/tu_wsi.h
+@@ -15,7 +15,8 @@
+ #if defined(VK_USE_PLATFORM_WAYLAND_KHR) || \
+     defined(VK_USE_PLATFORM_XCB_KHR) || \
+     defined(VK_USE_PLATFORM_XLIB_KHR) || \
+-    defined(VK_USE_PLATFORM_DISPLAY_KHR)
++    defined(VK_USE_PLATFORM_DISPLAY_KHR) || \
++    defined(VK_USE_PLATFORM_WIN32_KHR)
+ #define TU_USE_WSI_PLATFORM
+ #endif
+ 
+diff --git a/src/util/cache_ops_aarch64.c b/src/util/cache_ops_aarch64.c
+index d56ab8a..e45742c 100644
+--- a/src/util/cache_ops_aarch64.c
++++ b/src/util/cache_ops_aarch64.c
+@@ -29,9 +29,16 @@
+ static uint32_t
+ get_ctr_el0(void)
+ {
++#ifdef _WIN32
++   /* Windows does not let programs read it: an illegal instruction.  64 byte
++    * lines, like every CPU core this can run on.
++    */
++   return 4u << 24 | 4u << 16;
++#else
+    uint32_t ctr_el0;
+    __asm("mrs\t%x0, ctr_el0" : "=r"(ctr_el0));
+    return ctr_el0;
++#endif
+ }
+ 
+ static uint32_t
+@@ -96,14 +103,18 @@ static void
+ flush_l1_cacheline(UNUSED void *p)
+ {
+    /* Clean data cache. */
++#ifndef _WIN32
+    __asm volatile("dc cvac, %0" : : "r" (p) : "memory");
++#endif
+ }
+ 
+ static void
+ flush_inval_l1_cacheline(UNUSED void *p)
+ {
+    /* Clean and Invalidate data cache, there is no separate Invalidate. */
++#ifndef _WIN32
+    __asm volatile("dc civac, %0" : : "r" (p) : "memory");
++#endif
+ }
+ 
+ static void
+diff --git a/src/util/detect_arch.h b/src/util/detect_arch.h
+index e32de8d..316d745 100644
+--- a/src/util/detect_arch.h
++++ b/src/util/detect_arch.h
+@@ -58,9 +58,10 @@
+ #define DETECT_ARCH_X86 1
+ #endif
+ 
+-#if defined(__x86_64__) /* gcc */ || \
+-    ((defined(_M_X64) || defined(_M_AMD64)) && !defined(_M_ARM64EC)) /* msvc */ || \
+-    defined(__x86_64) /* Sun cc */
++/* ARM64EC compilers define the x86-64 macros as well */
++#if !defined(__arm64ec__) && !defined(_M_ARM64EC) && \
++    (defined(__x86_64__) /* gcc */ || defined(_M_X64) || defined(_M_AMD64) /* msvc */ || \
++     defined(__x86_64) /* Sun cc */)
+ #define DETECT_ARCH_X86_64 1
+ #endif
+ 
+@@ -87,11 +88,11 @@
+ #define DETECT_ARCH_ARM 1
+ #endif
+ 
+-#if defined(__aarch64__) || defined(_M_ARM64) || defined(_M_ARM64EC)
++#if defined(__aarch64__) || defined(_M_ARM64) || defined(_M_ARM64EC) || defined(__arm64ec__)
+ #define DETECT_ARCH_AARCH64 1
+ #endif
+ 
+-#if defined(_M_ARM64EC)
++#if defined(_M_ARM64EC) || defined(__arm64ec__)
+ #define DETECT_ARCH_ARM64EC 1
+ #endif
+ 
+diff --git a/src/util/rounding.h b/src/util/rounding.h
+index e5a2994..fc0c713 100644
+--- a/src/util/rounding.h
++++ b/src/util/rounding.h
+@@ -30,7 +30,7 @@
+ 
+ #include "util/detect_arch.h"
+ 
+-#if defined(__SSE__) || (defined(_M_IX86_FP) && (_M_IX86_FP >= 1)) || DETECT_ARCH_X86_64
++#if (defined(__SSE__) && !defined(__arm64ec__)) || (defined(_M_IX86_FP) && (_M_IX86_FP >= 1)) || DETECT_ARCH_X86_64
+ #include <xmmintrin.h>
+ #include <emmintrin.h>
+ #endif
+@@ -96,7 +96,7 @@ _mesa_roundeven(double x)
+ static inline long
+ _mesa_lroundevenf(float x)
+ {
+-#if defined(__SSE__) || (defined(_M_IX86_FP) && (_M_IX86_FP >= 1)) || DETECT_ARCH_X86_64
++#if (defined(__SSE__) && !defined(__arm64ec__)) || (defined(_M_IX86_FP) && (_M_IX86_FP >= 1)) || DETECT_ARCH_X86_64
+ #if LONG_MAX == INT64_MAX
+    return _mm_cvtss_si64(_mm_load_ss(&x));
+ #elif LONG_MAX == INT32_MAX
+@@ -116,7 +116,7 @@ _mesa_lroundevenf(float x)
+ static inline long
+ _mesa_lroundeven(double x)
+ {
+-#if defined(__SSE2__) || (defined(_M_IX86_FP) && (_M_IX86_FP >= 2)) || DETECT_ARCH_X86_64
++#if (defined(__SSE2__) && !defined(__arm64ec__)) || (defined(_M_IX86_FP) && (_M_IX86_FP >= 2)) || DETECT_ARCH_X86_64
+ #if LONG_MAX == INT64_MAX
+    return _mm_cvtsd_si64(_mm_load_sd(&x));
+ #elif LONG_MAX == INT32_MAX

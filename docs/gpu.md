@@ -1,0 +1,107 @@
+# Graphics
+
+Programs can use the phone's graphics chip (Adreno 613) in Windows 11. **Works since 30 December 2026:** Vulkan, OpenGL and Direct3D 11, for ARM64 programs and for normal x64 PC programs.
+
+**The Windows desktop itself still draws with the processor.** That needs a full display driver, see [Next: the desktop](#next-the-desktop).
+
+It isn't in a release yet. The UEFI image contains Qualcomm's GPU firmware, so for now you have to [build it](#building-it) with the firmware from your own phone.
+
+## How it works
+
+1. **The UEFI starts the GPU** before Windows: supplies, clocks, the GPU's own memory protection (SMMU), the command processor and its firmware. The phone's secure firmware checks one part, the "zap shader", and lets the GPU leave secure mode. Then it draws a test picture, checks the pixels, and leaves a page of notes in 2 MB of reserved memory at `0x83800000`. All of it takes about 0.3 s.
+2. **The Windows driver takes over** from that page. It only touches the GPU if the page is intact and the power bits say the GPU is on, because a wrong access freezes the phone. It hands out memory, sends command lists, and waits for them.
+3. **Mesa's Turnip is the Vulkan driver.** It got a small Windows part that talks to the kernel driver.
+4. **OpenGL and Direct3D run on top of Vulkan,** with Mesa's Zink and with DXVK.
+
+| Program uses | Goes through |
+|---|---|
+| Vulkan | Turnip → `ahlogpu.sys` → GPU |
+| OpenGL | Zink → Turnip → `ahlogpu.sys` → GPU |
+| Direct3D 8 to 11 | DXVK → Turnip → `ahlogpu.sys` → GPU |
+
+Only Direct3D 11 was tested. The finished picture is copied into the window by the processor, so drawing in a window is slower than the GPU itself.
+
+## Measured
+
+| | |
+|---|---|
+| Filling with one colour | 1335 million pixels per second, at 340 MHz |
+| Vulkan cube, 512 x 512, no window | About 615 frames per second |
+| The same cube in a window | 150 to 197 frames per second |
+| Windows driver | More than 2000 jobs in a run, no faults |
+
+## How it got there
+
+Each step was a start with `fastboot boot`. Nothing was flashed.
+
+| Step | Result |
+|---|---|
+| First image | Stopped early in the UEFI. The GPU's registers were already in the memory map, and adding them again is an error |
+| Second | The check for that was too strict |
+| Third | **The GPU drew the Windows logo.** Switching it off afterwards **crashed the phone** (crashdump) |
+| Fourth, without switching it off | Everything works, and the phone restarts normally |
+| The Windows driver's core, run in the UEFI | 5000 jobs next to running Wi-Fi and sound |
+| First Windows driver | Works. Vulkan crashed: Mesa reads the CPU's cache line size with an instruction that Windows doesn't allow |
+| With that fixed | **The cube spins in Windows** |
+| OpenGL and Direct3D 11 | A dry run on a PC found two missing pieces in Turnip: it didn't say that it can draw into Windows' windows, and it promised a wait function that doesn't exist there. After that **all four tests worked the first time** |
+
+## Good to know
+
+- **Never switch the GPU off.** That crashed the phone. It stays on until the restart.
+- **Only administrators can use it,** because every program could read the others' memory on the GPU.
+- After a hang, the GPU stays off for programs until the phone restarts.
+- The driver asks the GPU if it is done instead of waiting for an interrupt.
+- DXVK normally wants several viewports at once. This GPU has one, and the patch makes that optional. A program that really uses several draws wrongly.
+- The DLLs have to be in the program's folder. `vulkan-1.dll` in `gfx` is a small stand-in for the normal Vulkan loader, for one program and one GPU.
+
+## Building it
+
+**1. UEFI**
+
+Copy three files from `/vendor/firmware` of the phone to a folder on the PC, with root: `a630_sqe.fw`, `gen6_3_26_0_zap.mdt` and `gen6_3_26_0_zap.b01`. Then follow [Building](building.md#uefi) and give `setup.sh` that folder as the third path:
+
+```sh
+bash uefi/setup.sh PATH_TO_MU_SILICIUM PATH_TO_BUILD_FILES PATH_TO_GPU_FIRMWARE
+```
+
+Only the tested version of these files is accepted. **Don't share the finished image,** it contains them. With `GPU_TEST=1` in front, it becomes a test image that starts everything, tests the GPU, writes `gpu.txt` next to the other logs, and restarts to Android.
+
+The one-tap [app](reboot-app.md) still has the image without the GPU, so start this one with `fastboot boot`.
+
+**2. Driver**
+
+Set `WDK`, `SDK` and `MSVC` as explained in `gpu_driver/build.sh` and run it. Then sign it like the [touch driver](touch.md#what-you-need). `gpu_driver/test/pc.sh` tests the core on a PC against a pretend GPU.
+
+**3. Vulkan, OpenGL, Direct3D**
+
+```sh
+LLVM_MINGW=PATH bash graphics/build.sh WORK_FOLDER
+```
+
+It gets Mesa and DXVK at the tested versions, adds the patches, and puts everything into `graphics/out`.
+
+**4. On the phone**
+
+Put the signed driver, `gpu.cmd`, `devcon.exe` and the contents of `graphics/out/gpu` into one folder. `graphics/out/gfx` is on its own. In an admin cmd:
+
+| Command | Does |
+|---|---|
+| `gpu` | Installs the driver, tests it, and shows the cube |
+| `gpu demo` | Only the test and the cube |
+| `gpu off` | Removes the driver |
+| `gfx` | Tests OpenGL and Direct3D 11, each as ARM64 and x64. `0` means it works |
+
+## Next: the desktop
+
+Planned, not started. For Windows to draw its desktop with the GPU, it needs a real display driver (WDDM) instead of the simple one here. In order:
+
+1. A display-only driver: the same picture as now, but through its own driver
+2. A full display driver that still draws with the processor
+3. The same with the GPU, using the parts that work now
+4. Speed
+
+Others have done it on related chips, for example [Akatsuki](https://github.com/frost-1256/akatsuki) on the Adreno 642L.
+
+## License
+
+The code here is MPL-2.0. The Mesa patch is MIT and the DXVK patch is zlib, like the projects they are for. See the `LICENSES.md` files in [`gpu_driver/`](../gpu_driver/LICENSES.md) and [`graphics/`](../graphics/LICENSES.md).

@@ -1,9 +1,11 @@
 #!/bin/bash
 # SPDX-License-Identifier: MPL-2.0
 # Turns a clean Mu-Silicium checkout (commit afbb34f, with its submodules) into the Ahlo 1 UEFI source:
-#   bash uefi/setup.sh PATH_TO_MU_SILICIUM PATH_TO_UNPACKED_BUILD_FILES
+#   bash uefi/setup.sh PATH_TO_MU_SILICIUM PATH_TO_UNPACKED_BUILD_FILES [PATH_TO_GPU_FIRMWARE]
 # The build files are ahlo1-uefi-build-files.zip from the releases page.
+# With the GPU firmware from the phone (see docs/gpu.md), the image also starts the GPU. Don't share that image.
 P=$(cd "$(dirname "$0")/.." && pwd); M=$(cd "$1" 2>/dev/null && pwd); B=$(cd "$2" 2>/dev/null && pwd)
+FW=$(cd "${3:-/}" 2>/dev/null && pwd) || { echo "STOP: no such folder: $3"; exit 1; }
 L=Silicon/Silicium/SiliciumPkg/Library/BootManagerLib
 stop() { echo "STOP: $1"; exit 1; }
 [ -f "$M/$L/BootManager.c" ] || stop "that is not a Mu-Silicium checkout"
@@ -19,6 +21,10 @@ for f in driver/AhloTouchFw.h uefi/wifi/{AhloWifi.inc,AhloWifiHw.inc,AhloWifiSta
   cp "$P/$f" $L/ || stop "$f is missing"
 done
 python3 "$P/uefi/wifi/patch.py" win1-1 . && python3 "$P/uefi/sound/patch.py" snd1-4 . || stop "adding Wi-Fi and sound failed"
+if [ -n "$3" ]; then
+  for f in uefi/gpu/{AhloGpuCard.c,AhloGpuCard.h,GpuBase.inc,GpuCore.inc} gpu_driver/{gpu.c,gpu.h}; do cp "$P/$f" $L/ || stop "$f is missing"; done
+  python3 "$P/uefi/gpu/mkfw.py" "$FW" $L/GpuFw.h && python3 "$P/uefi/gpu/patch.py" gpu2-2 . ${GPU_TEST:+test} || stop "adding the GPU failed"
+fi
 echo "READY. Now build it:"
 echo "  export CLANGPDB_AARCH64_PREFIX=aarch64-linux-gnu-"
 echo "  python build_uefi.py -d cav -r DEBUG"

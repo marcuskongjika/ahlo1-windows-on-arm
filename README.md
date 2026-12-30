@@ -47,7 +47,8 @@ Windows itself comes from [Microsoft](https://www.microsoft.com/software-downloa
 | [Buttons](docs/buttons.md) | Work: power is the Windows key, volume changes the volume |
 | [USB hub, keyboard, mouse, sticks](docs/usb.md) | Work, but not while charging |
 | [Internal storage](docs/storage.md) | Works, in slow mode (about 34 MB/s) |
-| Graphics, brightness, sleep, Bluetooth, headphones, cameras, calls | Not yet, see [Up next](#up-next) |
+| [Graphics chip](docs/gpu.md) | Works for programs: Vulkan, OpenGL, Direct3D 11. Not for the desktop yet, and not in a release yet |
+| Brightness, sleep, Bluetooth, headphones, cameras, calls | Not yet, see [Up next](#up-next) |
 
 ## How it starts
 
@@ -77,6 +78,7 @@ Windows itself comes from [Microsoft](https://www.microsoft.com/software-downloa
 | [Battery and charging](docs/power.md) | One port for both a hub and a charger |
 | [Wi-Fi](docs/wifi.md) | Starting the radio from the UEFI, and the driver |
 | [Speaker](docs/speaker.md) | Starting the audio processor, the amplifier, and the driver |
+| [Graphics](docs/gpu.md) | Starting the GPU, the driver, and Vulkan, OpenGL and Direct3D |
 | [Buttons](docs/buttons.md) | What the power and volume buttons do |
 | [Memory map](docs/memory-map.md) | The first crash, and getting 1 GB back |
 | [Test history](docs/test-history.md) | Every build, including the wrong turns |
@@ -91,7 +93,7 @@ None of this has been started, unless it says so.
 - Bluetooth, for sound and everything else
 
 **Screen**
-- Graphics (GPU). Windows draws everything with the processor now
+- **The desktop on the graphics chip,** next in line. [Programs can use it already](docs/gpu.md#next-the-desktop)
 - Brightness
 - Refresh rate above what the UEFI sets
 - Turning the screen off, and sleep. The power button can't do either yet
@@ -119,6 +121,7 @@ Built on [Mu-Silicium](https://github.com/Project-Silicium/Mu-Silicium) by Proje
 
 - **The code written for this project is under [MPL-2.0](LICENSE).** If you share a changed version, those files have to stay open under the same license.
 - **Some Wi-Fi files are ISC or MIT,** see [`wifi_driver/LICENSES.md`](wifi_driver/LICENSES.md). They follow Linux' ath10k and the x-Glass project's AppleCentauriWifi driver.
+- **The patches in `graphics/` keep their projects' licenses,** MIT for Mesa and zlib for DXVK, see [`graphics/LICENSES.md`](graphics/LICENSES.md).
 - **`sound_driver/ms/` is Microsoft's sample with changes,** under [MS-PL](sound_driver/ms/LICENSE).
-- **`uefi/` keeps Mu-Silicium's license,** BSD-2-Clause, see [`uefi/LICENSE`](uefi/LICENSE). Files marked BSD-2-Clause-Patent keep that one. `uefi/setup.sh`, `uefi/wifi/` and `uefi/sound/` are MPL-2.0.
+- **`uefi/` keeps Mu-Silicium's license,** BSD-2-Clause, see [`uefi/LICENSE`](uefi/LICENSE). Files marked BSD-2-Clause-Patent keep that one. `uefi/setup.sh`, `uefi/wifi/`, `uefi/sound/` and `uefi/gpu/` are MPL-2.0.
 - **No license comes with the phone's own files:** the firmware, stock partitions, UEFI drivers and device tree on the releases page, and `driver/AhloTouchFw.h`. They belong to Qualcomm, FIH, FocalTech and the other makers.

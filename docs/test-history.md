@@ -48,6 +48,9 @@ Builds up to test32 were started with `fastboot boot`. Later ones came from the 
 | snd1-3 | For the louder driver. The hub doesn't come back after unplugging it |
 | Sound 5 | Read the supplies of the USB port. The audio processor turns one of them on |
 | snd1-4 | Keeps the USB supplies on. **Speaker, Wi-Fi, hub and charging work together,** also from the Android app. **Current public build** |
+| GPU 1 | From the first start of the graphics chip to a drawn logo, four tries. The third one crashed when it switched the GPU off. See [gpu.md](gpu.md#how-it-got-there) |
+| GPU 2 | The Windows driver's core, run in the UEFI next to Wi-Fi and sound |
+| gpu2-2 | snd1-4 plus the GPU start for Windows. **Vulkan, OpenGL and Direct3D 11 work in Windows.** Not public, it contains Qualcomm's GPU firmware |
 
 With test23:
 

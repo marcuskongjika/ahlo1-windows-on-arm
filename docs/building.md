@@ -11,6 +11,8 @@ The phone's own UEFI drivers and device tree aren't in the repo. They are in `ah
 | [`port_driver/`](../port_driver/) | The Windows [USB-C port driver](power.md#charging), needed for charging and the [buttons](buttons.md) |
 | [`wifi_driver/`](../wifi_driver/) | The Windows [Wi-Fi driver](wifi.md) |
 | [`sound_driver/`](../sound_driver/) | The Windows [speaker driver](speaker.md) |
+| [`gpu_driver/`](../gpu_driver/) | The Windows [graphics driver](gpu.md) for programs |
+| [`graphics/`](../graphics/) | Patches and build script for [Vulkan, OpenGL and Direct3D](gpu.md), and the test cubes |
 | [`reboot_app/`](../reboot_app/) | The [Reboot to Windows](reboot-app.md) app for Android |
 | [`tools/`](../tools/) | The fix for [Windows' first setup](windows.md), a PC test for the [buttons](buttons.md), and new [firmware lists](firmware.md#other-versions) |
 
@@ -26,7 +28,7 @@ python build_uefi.py -d cav -r DEBUG
 fastboot boot Mu-cav.img
 ```
 
-`setup.sh` adds the platform files, `bootmanager.patch`, the touch chip's program, and the [Wi-Fi](wifi.md) and [speaker](speaker.md) start. The result is the same source as the snd1-4 image.
+`setup.sh` adds the platform files, `bootmanager.patch`, the touch chip's program, and the [Wi-Fi](wifi.md) and [speaker](speaker.md) start. The result is the same source as the snd1-4 image. A third path adds the [graphics chip](gpu.md#building-it).
 
 DEBUG builds print their log on the phone's screen. Release builds print nothing early on.
 
