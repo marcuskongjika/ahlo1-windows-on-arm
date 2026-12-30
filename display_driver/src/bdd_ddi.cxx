@@ -8,6 +8,7 @@
 \**************************************************************************/
 
 #include "bdd.hxx"
+#include "akatsuki/epi_wddm.hxx"
 
 
 #pragma code_seg(push)
@@ -28,6 +29,15 @@ DriverEntry(
 
     NTSTATUS Log = AhloInit(pRegistryPath);
     if (!NT_SUCCESS(Log)) return Log;
+
+    AhloFull = AhloGuardFull();
+    if (AhloFull)
+    {
+        Log = EpiWddmDriverEntry(pDriverObject, pRegistryPath);
+        AhloLog("full driver, 0x%08lx", Log);
+        if (!NT_SUCCESS(Log)) AhloExit();
+        return Log;
+    }
 
     // Initialize DDI function pointers and dxgkrnl
     KMDDOD_INITIALIZATION_DATA InitialData = {0};
@@ -580,3 +590,19 @@ BddDdiSystemDisplayWrite(
 // END: Non-Paged Code
 #pragma code_seg(pop)
 
+
+NTSTATUS BddDdiControlInterrupt(CONST HANDLE hAdapter, CONST DXGK_INTERRUPT_TYPE Type, BOOLEAN Enable)
+{
+    return reinterpret_cast<BASIC_DISPLAY_DRIVER*>(hAdapter)->ControlInterrupt(Type, Enable);
+}
+
+NTSTATUS BddDdiQueryInterface(CONST PVOID, PQUERY_INTERFACE p)
+{
+    AhloLog("interface %08lx is not offered", p->InterfaceType ? p->InterfaceType->Data1 : 0);
+    return STATUS_NOT_SUPPORTED;
+}
+
+NTSTATUS BddDdiGetScanLine(CONST HANDLE hAdapter, DXGKARG_GETSCANLINE* p)
+{
+    return reinterpret_cast<BASIC_DISPLAY_DRIVER*>(hAdapter)->GetScanLine(p);
+}

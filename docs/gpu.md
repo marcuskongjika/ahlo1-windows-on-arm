@@ -98,8 +98,8 @@ For Windows to draw its desktop with the GPU, it needs a real display driver (WD
 | Step | State |
 |---|---|
 | 1. A display-only driver: the same picture, through its own driver | **Works** |
-| 2. A full display driver (WDDM 2.0) that still draws with the processor | In progress |
-| 3. The same with the GPU, using the parts above | |
+| 2. A full display driver (WDDM 2.2) that still draws with the processor | **Works,** but slower than step 1 |
+| 3. The same with the GPU, using the parts above | In progress |
 | 4. Speed | |
 
 ### The display-only driver
@@ -113,10 +113,26 @@ What it took:
 
 **Safe to try:** the device is only in [`DSDT_Disp.asl`](../acpi/DSDT_Disp.asl), so only an image with that table uses the driver. With any other image, Windows uses its own Basic Display driver. The driver also gives up after two starts without a confirmed picture. Its log is `C:\ahlo_log\disp_N.txt`, a new one for every start.
 
-To try it: build the image with `DISPLAY_TEST=1` in front of `setup.sh` (needs `iasl`), build the driver with `display_driver/build.sh`, sign it like the others, and run `disp` in an admin cmd. It starts after the next boot with that image. `disp off` removes it.
+### The full driver
+
+The same `ahlodisp.sys` is also a full WDDM 2.2 driver, with `ahloumd.dll` as the part that programs load. It is the driver of [Akatsuki](https://github.com/frost-1256/akatsuki), fitted to this phone. Desktop, taskbar and Task Manager draw through it: 1,052 updates in the first two and a half minutes, no errors, no resets.
+
+It is **slower than step 1,** because the processor still draws everything and every update copies the whole screen. The point of this step is that Windows accepts the driver. The GPU comes next.
+
+What it took:
+
+- **No interrupt is needed.** A 60 Hz timer reports the vertical sync, and finished work is reported from a normal thread. Windows only checks that such a report comes at a high enough interrupt level.
+- **A DLL for Windows on ARM marked "subsystem 10.0" needs a load config table.** Without one it fails with error 193, the desktop never draws, and the screen stays black after the boot animation. Marked 6.0 it loads.
+- **Never swap the full driver while it runs.** `disp` switches it off first and asks for a restart.
+
+**One try:** if the picture isn't good for 30 seconds in a row, the next start uses the display-only driver. `disp simple` chooses that one from the beginning.
+
+### Trying it
+
+Build the image with `DISPLAY_TEST=1` in front of `setup.sh` (needs `iasl`), build the driver with `display_driver/build.sh`, sign it like the others, and run `disp` in an admin cmd. The full driver starts with the next boot of that image. `disp off` removes it. `disp` also turns off sleep and the screen timeout.
 
 Others have done this on related chips: [Akatsuki](https://github.com/frost-1256/akatsuki) on the Adreno 642L and [topaz-woa](https://github.com/MakrSas/topaz-woa) on the Adreno 610.
 
 ## License
 
-The code here is MPL-2.0. The Mesa patch is MIT and the DXVK patch is zlib, like the projects they are for. See the `LICENSES.md` files in [`gpu_driver/`](../gpu_driver/LICENSES.md), [`graphics/`](../graphics/LICENSES.md) and [`display_driver/`](../display_driver/LICENSES.md), which is partly MS-PL.
+The code here is MPL-2.0. The Mesa patch is MIT and the DXVK patch is zlib, like the projects they are for. See the `LICENSES.md` files in [`gpu_driver/`](../gpu_driver/LICENSES.md), [`graphics/`](../graphics/LICENSES.md) and [`display_driver/`](../display_driver/LICENSES.md), which is partly MS-PL and MIT.

@@ -136,6 +136,8 @@ typedef struct _CURRENT_BDD_MODE
     } FrameBuffer;
 } CURRENT_BDD_MODE;
 
+#include "full.h"
+
 class BASIC_DISPLAY_DRIVER;
 
 NTSTATUS AhloPresent(BYTE *Dst, UINT DstPitch, UINT Width, UINT Height, CONST DXGKARG_PRESENT_DISPLAYONLY *p);
@@ -162,6 +164,7 @@ private:
 
     // Current adapter power state
     DEVICE_POWER_STATE m_AdapterPowerState;
+    EPI_VSYNC m_Vsync;
 
     // Source ID to be used by SystemDisplay functions
     D3DDDI_VIDEO_PRESENT_SOURCE_ID m_SystemDisplaySourceId;
@@ -200,6 +203,13 @@ public:
         return (SourceId < MAX_VIEWS)?&m_CurrentModes[SourceId]:NULL;
     }
     const DXGKRNL_INTERFACE* GetDxgkInterface() const { return &m_DxgkInterface;}
+    // For the full driver, NULL in the display-only driver
+    EPI_WDDM* m_Wddm;
+    EPI_VSYNC* EpiVsyncMut() { return &m_Vsync; }
+    PDEVICE_OBJECT EpiPdo() const { return m_DeviceInfo.PhysicalDeviceObject; }
+    CURRENT_BDD_MODE* EpiModeMut(UINT SourceId) { return SourceId < MAX_VIEWS ? &m_CurrentModes[SourceId] : NULL; }
+    NTSTATUS ControlInterrupt(DXGK_INTERRUPT_TYPE Type, BOOLEAN Enable) { return Type == DXGK_INTERRUPT_CRTC_VSYNC ? AhloVsyncControl(&m_Vsync, Enable) : STATUS_NOT_IMPLEMENTED; }
+    NTSTATUS GetScanLine(DXGKARG_GETSCANLINE *p) { return AhloVsyncLine(&m_Vsync, p); }
 
     // Not implemented since no IOCTLs currently handled.
     NTSTATUS DispatchIoRequest(_In_  ULONG                 VidPnSourceId,
@@ -375,6 +385,9 @@ VOID BltBits(
 // Driver Entry point
 //
 
+NTSTATUS BddDdiQueryInterface(CONST PVOID pDeviceContext, PQUERY_INTERFACE p);
+NTSTATUS BddDdiControlInterrupt(CONST HANDLE hAdapter, CONST DXGK_INTERRUPT_TYPE Type, BOOLEAN Enable);
+NTSTATUS BddDdiGetScanLine(CONST HANDLE hAdapter, DXGKARG_GETSCANLINE* p);
 extern "C"
 DRIVER_INITIALIZE DriverEntry;
 

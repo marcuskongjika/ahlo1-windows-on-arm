@@ -5,7 +5,7 @@ Signature="$Windows NT$"
 Class=Display
 ClassGuid={4d36e968-e325-11ce-bfc1-08002be10318}
 Provider=%Ahlo%
-DriverVer=12/30/2026,1.0.0.1
+DriverVer=12/30/2026,2.0.0.1
 CatalogFile=ahlodisp.cat
 PnpLockdown=1
 
@@ -17,6 +17,7 @@ DefaultDestDir=13
 
 [SourceDisksFiles]
 ahlodisp.sys=1
+ahloumd.dll=1
 
 [Manufacturer]
 %Ahlo%=Ahlo,NTarm64.10.0...22000
@@ -26,9 +27,15 @@ ahlodisp.sys=1
 
 [Disp]
 CopyFiles=Disp.Files
+AddReg=Disp.Reg
 
 [Disp.Files]
 ahlodisp.sys
+ahloumd.dll
+
+; Windows wants a user-mode driver for a full display driver. The display-only mode ignores it
+[Disp.Reg]
+HKR,,UserModeDriverName,0x00010000,%13%\ahloumd.dll,%13%\ahloumd.dll,%13%\ahloumd.dll,%13%\ahloumd.dll
 
 [Disp.Services]
 AddService=AhloDisp,2,Disp.Service

@@ -93,7 +93,7 @@ None of this has been started, unless it says so.
 - Bluetooth, for sound and everything else
 
 **Screen**
-- **The desktop on the graphics chip,** in progress. [Step 1 of 4 works](docs/gpu.md#the-desktop)
+- **The desktop on the graphics chip,** in progress. [Step 2 of 4 works](docs/gpu.md#the-desktop)
 - Brightness
 - Refresh rate above what the UEFI sets
 - Turning the screen off, and sleep. The power button can't do either yet
@@ -123,6 +123,6 @@ Built on [Mu-Silicium](https://github.com/Project-Silicium/Mu-Silicium) by Proje
 - **Some Wi-Fi files are ISC or MIT,** see [`wifi_driver/LICENSES.md`](wifi_driver/LICENSES.md). They follow Linux' ath10k and the x-Glass project's AppleCentauriWifi driver.
 - **The patches in `graphics/` keep their projects' licenses,** MIT for Mesa and zlib for DXVK, see [`graphics/LICENSES.md`](graphics/LICENSES.md).
 - **`sound_driver/ms/` is Microsoft's sample with changes,** under [MS-PL](sound_driver/ms/LICENSE).
-- **`display_driver/` is partly Microsoft's sample** and keeps its license (MS-PL), see [`display_driver/LICENSES.md`](display_driver/LICENSES.md).
+- **`display_driver/` is partly Microsoft's sample (MS-PL) and partly [Akatsuki](https://github.com/frost-1256/akatsuki) (MIT),** and those parts keep their licenses, see [`display_driver/LICENSES.md`](display_driver/LICENSES.md).
 - **`uefi/` keeps Mu-Silicium's license,** BSD-2-Clause, see [`uefi/LICENSE`](uefi/LICENSE). Files marked BSD-2-Clause-Patent keep that one. `uefi/setup.sh`, `uefi/wifi/`, `uefi/sound/` and `uefi/gpu/` are MPL-2.0.
 - **No license comes with the phone's own files:** the firmware, stock partitions, UEFI drivers and device tree on the releases page, and `driver/AhloTouchFw.h`. They belong to Qualcomm, FIH, FocalTech and the other makers.

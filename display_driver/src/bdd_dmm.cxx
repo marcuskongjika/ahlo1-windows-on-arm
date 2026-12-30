@@ -9,6 +9,17 @@
 
 #include "bdd.hxx"
 
+static void AhloSignal(D3DKMDT_VIDEO_SIGNAL_INFO *s)
+{
+    s->VSyncFreq.Numerator = AHLO_HZ * 1000;
+    s->VSyncFreq.Denominator = 1000;
+    s->HSyncFreq.Numerator = AHLO_HZ * 1000 * s->TotalSize.cy;
+    s->HSyncFreq.Denominator = 1000;
+    s->PixelRate = (SIZE_T)s->TotalSize.cx * s->TotalSize.cy * AHLO_HZ;
+}
+
+
+
 
 // Display-Only Devices can only return display modes of D3DDDIFMT_A8R8G8B8.
 // Color conversion takes place if the app's fullscreen backbuffer has different format.
@@ -910,6 +921,7 @@ NTSTATUS BASIC_DISPLAY_DRIVER::AddSingleTargetMode(_In_ CONST DXGK_VIDPNTARGETMO
     pVidPnTargetModeInfo->VideoSignalInfo.HSyncFreq.Numerator = D3DKMDT_FREQUENCY_NOTSPECIFIED;
     pVidPnTargetModeInfo->VideoSignalInfo.HSyncFreq.Denominator = D3DKMDT_FREQUENCY_NOTSPECIFIED;
     pVidPnTargetModeInfo->VideoSignalInfo.PixelRate = D3DKMDT_FREQUENCY_NOTSPECIFIED;
+    if (AhloFull) AhloSignal(&pVidPnTargetModeInfo->VideoSignalInfo);
     pVidPnTargetModeInfo->VideoSignalInfo.ScanLineOrdering = D3DDDI_VSSLO_PROGRESSIVE;
     // We add this as PREFERRED since it is the only supported target
     pVidPnTargetModeInfo->Preference = D3DKMDT_MP_PREFERRED;
@@ -965,6 +977,7 @@ NTSTATUS BASIC_DISPLAY_DRIVER::AddSingleMonitorMode(_In_ CONST DXGKARG_RECOMMEND
     pMonitorSourceMode->VideoSignalInfo.HSyncFreq.Numerator = D3DKMDT_FREQUENCY_NOTSPECIFIED;
     pMonitorSourceMode->VideoSignalInfo.HSyncFreq.Denominator = D3DKMDT_FREQUENCY_NOTSPECIFIED;
     pMonitorSourceMode->VideoSignalInfo.PixelRate = D3DKMDT_FREQUENCY_NOTSPECIFIED;
+    if (AhloFull) AhloSignal(&pMonitorSourceMode->VideoSignalInfo);
     pMonitorSourceMode->VideoSignalInfo.ScanLineOrdering = D3DDDI_VSSLO_PROGRESSIVE;
 
     // We set the preference to PREFERRED since this is the only supported mode

@@ -20,3 +20,8 @@ static inline unsigned AhloCopyRect(unsigned char *dst, unsigned dstPitch, const
 static inline int AhloMayStart(unsigned tries) { return tries < AHLO_TRIES; }
 // The picture counts as working after 20 seconds with at least 10 drawn parts
 static inline int AhloWorks(unsigned drawn, unsigned long long msSinceFirst) { return drawn >= 10 && msSinceFirst >= 20000; }
+// The full driver gets one start without a confirmed picture. After that the display-only driver is used
+static inline int AhloMayStartFull(unsigned tries) { return tries < 1; }
+// Lit: more than one point in 20 is not black. Works: lit for 30 seconds in a row and at least 20 new pictures
+static inline int AhloLit(int on, unsigned lit, unsigned points) { return on && points && (unsigned long long)lit * 20 > points; }
+static inline int AhloFullWorks(unsigned seconds, unsigned pictures) { return seconds >= 30 && pictures >= 20; }

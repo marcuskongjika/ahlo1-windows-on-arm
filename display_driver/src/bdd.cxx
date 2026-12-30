@@ -9,6 +9,7 @@
 
 
 #include "bdd.hxx"
+#include "akatsuki/epi_wddm.hxx"
 
 
 
@@ -23,8 +24,8 @@ BASIC_DISPLAY_DRIVER::BASIC_DISPLAY_DRIVER(_In_ DEVICE_OBJECT* pPhysicalDeviceOb
     RtlZeroMemory(&m_StartInfo, sizeof(m_StartInfo));
     RtlZeroMemory(m_CurrentModes, sizeof(m_CurrentModes));
     RtlZeroMemory(&m_DeviceInfo, sizeof(m_DeviceInfo));
-
-
+    RtlZeroMemory(&m_Vsync, sizeof(m_Vsync));
+    m_Wddm = NULL;
 }
 
 BASIC_DISPLAY_DRIVER::~BASIC_DISPLAY_DRIVER()
@@ -88,6 +89,18 @@ NTSTATUS BASIC_DISPLAY_DRIVER::StartDevice(_In_  DXGK_START_INFO*   pDxgkStartIn
         // after a pre-WDDM 1.2 driver. Since we can't draw anything, we should fail to start.
         return STATUS_UNSUCCESSFUL;
     }
+    if (AhloFull)
+    {
+        Status = AhloVsyncStart(&m_Vsync, &m_DxgkInterface, m_CurrentModes[0].DispInfo.Height);
+        if (NT_SUCCESS(Status)) Status = EpiWddmStart(this, &m_Wddm);
+        AhloLog("full driver: 0x%08lx", Status);
+        if (!NT_SUCCESS(Status))
+        {
+            AhloVsyncStop(&m_Vsync);
+            CleanUp();
+            return Status;
+        }
+    }
     m_Flags.DriverStarted = TRUE;
     *pNumberOfViews = MAX_VIEWS;
     *pNumberOfChildren = MAX_CHILDREN;
@@ -100,6 +113,9 @@ NTSTATUS BASIC_DISPLAY_DRIVER::StopDevice(VOID)
 {
     AhloLog("stop");
     PAGED_CODE();
+
+    EpiWddmStop(&m_Wddm);
+    AhloVsyncStop(&m_Vsync);
 
     CleanUp();
 

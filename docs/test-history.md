@@ -53,6 +53,7 @@ Builds up to test32 were started with `fastboot boot`. Later ones came from the 
 | gpu2-2 | snd1-4 plus the GPU start for Windows. **Vulkan, OpenGL and Direct3D 11 work in Windows.** Not public, it contains Qualcomm's GPU firmware |
 | disp1-1 | gpu2-2 plus a display device. The driver started, but Windows gave it an empty screen |
 | disp1-2 | The device now lists the display controller. **The desktop runs on its own display driver** |
+| disp1-2 with driver disp2-1 | The full display driver. First a black desktop, because the user-mode DLL did not load. With that fixed, **the desktop runs on a full WDDM driver** |
 
 With test23:
 

@@ -8,7 +8,7 @@ extern "C" NTSYSAPI int __cdecl _vsnprintf(char *to, size_t size, const char *fo
 static KSPIN_LOCK Lock;
 static KEVENT Stop;
 static PVOID Thread;
-static char Text[64 * 1024];
+static char Text[512 * 1024];
 static ULONG Length;
 static WCHAR KeyPath[260];
 static UNICODE_STRING Key;
@@ -82,8 +82,26 @@ static NTSTATUS Write(PCWSTR Name, ULONG Value)
     return s;
 }
 
+BOOLEAN AhloGuardFull(void)
+{
+    ULONG want = Read(L"Full"), tries = Read(L"FullTries");
+
+    AhloLog("guard: full driver wanted %lu, starts without a confirmed picture %lu", want, tries);
+    return want && AhloMayStartFull(tries);
+}
+
+void AhloGuardWorks(void)
+{
+    AhloLog("guard: THE PICTURE WORKS, count cleared (0x%08lx)", Write(L"FullTries", 0));
+}
+
 BOOLEAN AhloGuardStart(void)
 {
+    if (AhloFull) {
+        NTSTATUS f = Write(L"FullTries", Read(L"FullTries") + 1);
+        if (!NT_SUCCESS(f)) AhloLog("guard: cannot count (0x%08lx), NOT STARTING", f);
+        return NT_SUCCESS(f);
+    }
     ULONG tries = Read(L"Tries");
 
     AhloLog("guard: %lu starts without a confirmed picture", tries);
