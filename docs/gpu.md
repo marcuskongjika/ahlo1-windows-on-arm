@@ -91,17 +91,32 @@ Put the signed driver, `gpu.cmd`, `devcon.exe` and the contents of `graphics/out
 | `gpu off` | Removes the driver |
 | `gfx` | Tests OpenGL and Direct3D 11, each as ARM64 and x64. `0` means it works |
 
-## Next: the desktop
+## The desktop
 
-Planned, not started. For Windows to draw its desktop with the GPU, it needs a real display driver (WDDM) instead of the simple one here. In order:
+For Windows to draw its desktop with the GPU, it needs a real display driver (WDDM). In order:
 
-1. A display-only driver: the same picture as now, but through its own driver
-2. A full display driver that still draws with the processor
-3. The same with the GPU, using the parts that work now
-4. Speed
+| Step | State |
+|---|---|
+| 1. A display-only driver: the same picture, through its own driver | **Works** |
+| 2. A full display driver (WDDM 2.0) that still draws with the processor | In progress |
+| 3. The same with the GPU, using the parts above | |
+| 4. Speed | |
 
-Others have done it on related chips, for example [Akatsuki](https://github.com/frost-1256/akatsuki) on the Adreno 642L.
+### The display-only driver
+
+[`display_driver/`](../display_driver/) is Microsoft's KMDOD sample with a few changes. It takes over the screen that the UEFI set up and copies every changed part of the desktop into it. In the first test: 1080x2408, 2,277 updates in about two minutes, none failed, 1.9 ms each on average.
+
+What it took:
+
+- **The device needs a hardware resource in ACPI.** Windows asks for the resources first, and a device without any never becomes the owner of the boot screen. The driver then gets an empty screen, 0x0. With the display controller's registers in `_CRS` it works, and Windows switches its Basic Display driver off by itself.
+- **Drawing has to finish before the call returns.** The sample hands every second update to another thread and reports it later. That needs an interrupt, which this device doesn't have.
+
+**Safe to try:** the device is only in [`DSDT_Disp.asl`](../acpi/DSDT_Disp.asl), so only an image with that table uses the driver. With any other image, Windows uses its own Basic Display driver. The driver also gives up after two starts without a confirmed picture. Its log is `C:\ahlo_log\disp_N.txt`, a new one for every start.
+
+To try it: build the image with `DISPLAY_TEST=1` in front of `setup.sh` (needs `iasl`), build the driver with `display_driver/build.sh`, sign it like the others, and run `disp` in an admin cmd. It starts after the next boot with that image. `disp off` removes it.
+
+Others have done this on related chips: [Akatsuki](https://github.com/frost-1256/akatsuki) on the Adreno 642L and [topaz-woa](https://github.com/MakrSas/topaz-woa) on the Adreno 610.
 
 ## License
 
-The code here is MPL-2.0. The Mesa patch is MIT and the DXVK patch is zlib, like the projects they are for. See the `LICENSES.md` files in [`gpu_driver/`](../gpu_driver/LICENSES.md) and [`graphics/`](../graphics/LICENSES.md).
+The code here is MPL-2.0. The Mesa patch is MIT and the DXVK patch is zlib, like the projects they are for. See the `LICENSES.md` files in [`gpu_driver/`](../gpu_driver/LICENSES.md), [`graphics/`](../graphics/LICENSES.md) and [`display_driver/`](../display_driver/LICENSES.md), which is partly MS-PL.

@@ -3,6 +3,7 @@
 # Turns a clean Mu-Silicium checkout (commit afbb34f, with its submodules) into the Ahlo 1 UEFI source:
 #   bash uefi/setup.sh PATH_TO_MU_SILICIUM PATH_TO_UNPACKED_BUILD_FILES [PATH_TO_GPU_FIRMWARE]
 # The build files are ahlo1-uefi-build-files.zip from the releases page.
+# DISPLAY_TEST=1 in front adds the display device for display_driver/ (see docs/gpu.md). Needs iasl
 # With the GPU firmware from the phone (see docs/gpu.md), the image also starts the GPU. Don't share that image.
 P=$(cd "$(dirname "$0")/.." && pwd); M=$(cd "$1" 2>/dev/null && pwd); B=$(cd "$2" 2>/dev/null && pwd)
 FW=$(cd "${3:-/}" 2>/dev/null && pwd) || { echo "STOP: no such folder: $3"; exit 1; }
@@ -21,6 +22,11 @@ for f in driver/AhloTouchFw.h uefi/wifi/{AhloWifi.inc,AhloWifiHw.inc,AhloWifiSta
   cp "$P/$f" $L/ || stop "$f is missing"
 done
 python3 "$P/uefi/wifi/patch.py" win1-1 . && python3 "$P/uefi/sound/patch.py" snd1-4 . || stop "adding Wi-Fi and sound failed"
+if [ -n "$DISPLAY_TEST" ]; then
+  A=Silicium-ACPI/Silicon/Qualcomm/Ravelin/DSDT_Port.aml
+  [ -f $A ] || stop "$A is missing"
+  iasl -p "${A%.aml}" "$P/acpi/DSDT_Disp.asl" > /dev/null || stop "iasl failed"
+fi
 if [ -n "$3" ]; then
   for f in uefi/gpu/{AhloGpuCard.c,AhloGpuCard.h,GpuBase.inc,GpuCore.inc} gpu_driver/{gpu.c,gpu.h}; do cp "$P/$f" $L/ || stop "$f is missing"; done
   python3 "$P/uefi/gpu/mkfw.py" "$FW" $L/GpuFw.h && python3 "$P/uefi/gpu/patch.py" gpu2-2 . ${GPU_TEST:+test} || stop "adding the GPU failed"

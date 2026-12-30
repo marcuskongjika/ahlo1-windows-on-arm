@@ -12,6 +12,7 @@ The phone's own UEFI drivers and device tree aren't in the repo. They are in `ah
 | [`wifi_driver/`](../wifi_driver/) | The Windows [Wi-Fi driver](wifi.md) |
 | [`sound_driver/`](../sound_driver/) | The Windows [speaker driver](speaker.md) |
 | [`gpu_driver/`](../gpu_driver/) | The Windows [graphics driver](gpu.md) for programs |
+| [`display_driver/`](../display_driver/) | The [display-only driver](gpu.md#the-display-only-driver), for the test image with `DSDT_Disp.asl` |
 | [`graphics/`](../graphics/) | Patches and build script for [Vulkan, OpenGL and Direct3D](gpu.md), and the test cubes |
 | [`reboot_app/`](../reboot_app/) | The [Reboot to Windows](reboot-app.md) app for Android |
 | [`tools/`](../tools/) | The fix for [Windows' first setup](windows.md), a PC test for the [buttons](buttons.md), and new [firmware lists](firmware.md#other-versions) |

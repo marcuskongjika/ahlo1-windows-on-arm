@@ -1,0 +1,46 @@
+; SPDX-License-Identifier: MPL-2.0
+; Ahlo 1 display. Fits only the display device of the special boot image, never another one
+[Version]
+Signature="$Windows NT$"
+Class=Display
+ClassGuid={4d36e968-e325-11ce-bfc1-08002be10318}
+Provider=%Ahlo%
+DriverVer=12/30/2026,1.0.0.1
+CatalogFile=ahlodisp.cat
+PnpLockdown=1
+
+[DestinationDirs]
+DefaultDestDir=13
+
+[SourceDisksNames]
+1=%Disk%
+
+[SourceDisksFiles]
+ahlodisp.sys=1
+
+[Manufacturer]
+%Ahlo%=Ahlo,NTarm64.10.0...22000
+
+[Ahlo.NTarm64.10.0...22000]
+%Name%=Disp,ACPI\AHLO0003
+
+[Disp]
+CopyFiles=Disp.Files
+
+[Disp.Files]
+ahlodisp.sys
+
+[Disp.Services]
+AddService=AhloDisp,2,Disp.Service
+
+[Disp.Service]
+DisplayName=%Name%
+ServiceType=1
+StartType=3
+ErrorControl=0
+ServiceBinary=%13%\ahlodisp.sys
+
+[Strings]
+Ahlo="Ahlo 1 Windows port"
+Disk="Ahlo 1 display driver"
+Name="Ahlo 1 Display"
