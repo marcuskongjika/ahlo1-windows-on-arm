@@ -29,3 +29,10 @@ VOID EpiGpuSessionStop(ULONG Cause);
 VOID EpiGpuSessionRequestStop(ULONG Cause);
 BOOLEAN EpiGpuSessionQuiesced(VOID);
 NTSTATUS EpiGpuWddmWarmRestart(VOID);
+
+// gpulink.cxx: the GPU copies finished pictures to the screen
+BOOLEAN AhloGpuShow(ULONG64 VideoPa, ULONG64 VideoBytes, ULONG64 Offset, ULONG64 ScreenPa, ULONG Bytes);
+void AhloGpuMeet(ULONG64 VideoPa, ULONG64 VideoBytes, ULONG64 ScreenPa, ULONG Bytes);
+void AhloGpuForget(void);
+extern volatile LONG AhloGpuCopies, AhloGpuFailed, AhloCpuCopies;
+extern volatile LONG64 AhloGpuTime, AhloCpuTime;

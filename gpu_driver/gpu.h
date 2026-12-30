@@ -78,6 +78,7 @@ void     gp_va_free(struct gp *g, uint32_t iova, uint32_t pages);
 int      gp_map(struct gp *g, uint32_t iova, uint64_t page, int read_only);
 void     gp_unmap(struct gp *g, uint32_t iova, uint32_t pages);
 int      gp_flush(struct gp *g);
+int      gp_copy(struct gp *g, uint32_t to, uint32_t from, uint32_t dwords, uint32_t *seq);	/* same results as gp_submit */
 int      gp_submit(struct gp *g, const struct gp_ib *ibs, uint32_t count, uint32_t *seq);	/* 0 ok, 1 ring full, -1 refused, -2 dead */
 uint32_t gp_retired(void);
 int      gp_done(uint32_t seq);

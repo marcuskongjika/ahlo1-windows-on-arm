@@ -8,9 +8,9 @@
 V=10.0.28000.0
 cd "$(dirname "$0")" || exit 1
 O=$(mktemp -d); trap 'rm -rf "$O"' EXIT
-for f in ahlo present full akatsuki/epi_wddm bdd bdd_ddi bdd_dmm bdd_util bltfuncs memory; do
-  clang --driver-mode=cl --target=aarch64-pc-windows-msvc -c /nologo /W3 /O2 /Oi- -fno-builtin /GS- /Zp8 /kernel /GR- /X /std:c++17 /Isrc \
-    -D_ARM64_ -D_WIN64 -DWINNT=1 -D_WIN32_WINNT=0x0A00 -DWINVER=0x0A00 -DNTDDI_VERSION=0x0A00000C -DNDEBUG '-DDISP_BUILD="disp2-1"' \
+for f in ahlo present full gpulink akatsuki/epi_wddm bdd bdd_ddi bdd_dmm bdd_util bltfuncs memory; do
+  clang --driver-mode=cl --target=aarch64-pc-windows-msvc -c /nologo /W3 /O2 /Oi- -fno-builtin /GS- /Zp8 /kernel /GR- /X /std:c++17 /Isrc /I../gpu_driver \
+    -D_ARM64_ -D_WIN64 -DWINNT=1 -D_WIN32_WINNT=0x0A00 -DWINVER=0x0A00 -DNTDDI_VERSION=0x0A00000C -DNDEBUG '-DDISP_BUILD="disp2-2"' \
     -Wno-everything -Wframe-larger-than=2500 -Wuninitialized -Wreturn-type -Wformat -Wformat-extra-args -Wformat-insufficient-args \
     -imsvc "$WDK/Include/$V/km" -imsvc "$WDK/Include/$V/km/crt" -imsvc "$WDK/Include/$V/shared" -imsvc "$SDK/Include/$V/shared" \
     -imsvc "$SDK/Include/$V/um" -imsvc "$WDK/Include/$V/um" -imsvc "$SDK/Include/$V/ucrt" -imsvc "$MSVC" "/Fo$O/${f##*/}.obj" src/$f.cxx || exit 1

@@ -2,7 +2,7 @@
 
 Programs can use the phone's graphics chip (Adreno 613) in Windows 11. **Works since 30 December 2026:** Vulkan, OpenGL and Direct3D 11, for ARM64 programs and for normal x64 PC programs.
 
-**The Windows desktop itself still draws with the processor.** That needs a full display driver, see [Next: the desktop](#next-the-desktop).
+**The Windows desktop is drawn by the GPU too,** through its own display driver, see [The desktop](#the-desktop).
 
 It isn't in a release yet. The UEFI image contains Qualcomm's GPU firmware, so for now you have to [build it](#building-it) with the firmware from your own phone.
 
@@ -48,7 +48,7 @@ Each step was a start with `fastboot boot`. Nothing was flashed.
 ## Good to know
 
 - **Never switch the GPU off.** That crashed the phone. It stays on until the restart.
-- **Only administrators can use it,** because every program could read the others' memory on the GPU.
+- **Only administrators and Windows' window manager (DWM) can use it,** because every program could read the others' memory on the GPU.
 - After a hang, the GPU stays off for programs until the phone restarts.
 - The driver asks the GPU if it is done instead of waiting for an interrupt.
 - DXVK normally wants several viewports at once. This GPU has one, and the patch makes that optional. A program that really uses several draws wrongly.
@@ -66,7 +66,7 @@ bash uefi/setup.sh PATH_TO_MU_SILICIUM PATH_TO_BUILD_FILES PATH_TO_GPU_FIRMWARE
 
 Only the tested version of these files is accepted. **Don't share the finished image,** it contains them. With `GPU_TEST=1` in front, it becomes a test image that starts everything, tests the GPU, writes `gpu.txt` next to the other logs, and restarts to Android.
 
-The one-tap [app](reboot-app.md) still has the image without the GPU, so start this one with `fastboot boot`.
+Start it with `fastboot boot`, or put it into the one-tap [app](reboot-app.md#building-it). The app on the releases page still has the image without the GPU.
 
 **2. Driver**
 
@@ -99,8 +99,8 @@ For Windows to draw its desktop with the GPU, it needs a real display driver (WD
 |---|---|
 | 1. A display-only driver: the same picture, through its own driver | **Works** |
 | 2. A full display driver (WDDM 2.2) that still draws with the processor | **Works,** but slower than step 1 |
-| 3. The same with the GPU, using the parts above | In progress |
-| 4. Speed | |
+| 3. The same with the GPU, using the parts above | **Works,** with files copied by hand |
+| 4. Speed, and the GPU for normal programs | Next |
 
 ### The display-only driver
 
@@ -117,7 +117,7 @@ What it took:
 
 The same `ahlodisp.sys` is also a full WDDM 2.2 driver, with `ahloumd.dll` as the part that programs load. It is the driver of [Akatsuki](https://github.com/frost-1256/akatsuki), fitted to this phone. Desktop, taskbar and Task Manager draw through it: 1,052 updates in the first two and a half minutes, no errors, no resets.
 
-It is **slower than step 1,** because the processor still draws everything and every update copies the whole screen. The point of this step is that Windows accepts the driver. The GPU comes next.
+On its own it is **slower than step 1,** because the processor still draws everything and every update copies the whole screen. The point of this step is that Windows accepts the driver.
 
 What it took:
 
@@ -127,9 +127,54 @@ What it took:
 
 **One try:** if the picture isn't good for 30 seconds in a row, the next start uses the display-only driver. `disp simple` chooses that one from the beginning.
 
+### Drawing with the GPU
+
+Windows' window manager (DWM) draws the desktop with Direct3D 11. `ahloumd.dll` now hands it to a second DLL that turns those calls into Vulkan:
+
+DWM → `ahloumd.dll` → `epiumd_vk.dll` → Turnip → `ahlogpu.sys` → GPU
+
+`epiumd_vk.dll` is Akatsuki's too, and it uses [dxbc-spirv](https://github.com/doitsujin/dxbc-spirv) for the shaders. The same moving window on the phone, one after the other without a restart, two runs each:
+
+| | Processor | GPU |
+|---|---|---|
+| Pictures per second | 23 to 24 | **49 to 51** |
+| Typical time for one picture | 51 ms | **28 ms** |
+| Processor time DWM needs for a run of about 7 seconds | 31 to 32 s | **1.2 to 1.4 s** |
+
+Before, drawing kept four to five of the eight cores busy. In a test with 12 windows off the screen, every pixel is correct, and a full screen takes about 14 ms instead of 84 ms.
+
+What it took:
+
+- **Never lock pages of the display driver's video memory.** Windows moves that memory around and waits forever for locked pages. DWM hung in the kernel and the phone could not even shut down. Now the display driver tells the GPU driver where its memory is, and nothing gets locked.
+- **`CP_MEMCPY` hangs this GPU.** The copy to the screen uses the 2D engine instead, with the same commands as Turnip. The GPU does that copy now, about 12 ms each, and that should get faster.
+- **Only screen surfaces belong in the 64 MB of video memory.** Everything else is in normal memory.
+- **A changed driver needs a higher `DriverVer`.** With the same number Windows keeps using the old file.
+
+**If the GPU test at the start fails,** DWM draws with the processor as before.
+
+Not done yet: an installer, and normal programs. Direct3D programs still draw with the processor unless they are on the list below. A start with the GPU desktop switched on from the beginning hasn't been checked yet either.
+
 ### Trying it
 
 Build the image with `DISPLAY_TEST=1` in front of `setup.sh` (needs `iasl`), build the driver with `display_driver/build.sh`, sign it like the others, and run `disp` in an admin cmd. The full driver starts with the next boot of that image. `disp off` removes it. `disp` also turns off sleep and the screen timeout.
+
+For the GPU, also build `epiumd_vk.dll`, after `graphics/build.sh` and with the same work folder:
+
+```sh
+LLVM_MINGW=PATH WDK=PATH SDK=PATH bash display_driver/build_d3d11.sh WORK_FOLDER
+```
+
+1. Install the [GPU driver](#building-it) and the full display driver.
+2. Copy `epiumd_vk.dll` to `C:\Windows\System32` and `vulkan_freedreno.dll` (ARM64) to `C:\Program Files\AhloDisp`.
+3. Run `display_driver/test/d3d11_test.exe` with `VkApps=d3d11_test.exe` in the file from the next step. It has to end with `ALL GOOD`.
+4. Put this into `C:\ProgramData\AhloDisp\umd.cfg` and restart. `VkApps=none` goes back to the processor.
+
+```ini
+[umd]
+VkApps=dwm.exe
+```
+
+`display_driver/test/desktop_speed.exe FILE` moves a window for 6 seconds and writes the speed to `FILE`.
 
 Others have done this on related chips: [Akatsuki](https://github.com/frost-1256/akatsuki) on the Adreno 642L and [topaz-woa](https://github.com/MakrSas/topaz-woa) on the Adreno 610.
 

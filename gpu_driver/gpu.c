@@ -190,27 +190,16 @@ void gp_unmap(struct gp *g, uint32_t iova, uint32_t pages)
 
 /* ---- commands ---- */
 
-int gp_submit(struct gp *g, const struct gp_ib *ibs, uint32_t count, uint32_t *seq)
+/* Room for a job of so many words. One job never goes over the end of the ring: the rest is skipped. 0: w is where it starts */
+static int room_for(struct gp *g, uint32_t need, uint32_t *at)
 {
 	volatile uint32_t *ring = os_pool(GP_RING);
-	uint32_t need = 32 + 4 * count, rptr, room, w = g->wptr;
+	uint32_t w = g->wptr, room, rptr = os_rd(GP_REG(0x806));
 
-	if (g->dead)
-		return -2;
-	if (!count || count > GP_MAX_IBS)
-		return -1;
-	for (uint32_t i = 0; i < count; i++) {
-		uint64_t end = ibs[i].iova + 4ull * ibs[i].dwords;
-
-		if (!ibs[i].dwords || ibs[i].dwords > 0xFFFFF || (ibs[i].iova & 3) || ibs[i].iova < GP_VA_START || ibs[i].iova >= GP_VA_END || end > GP_VA_END)
-			return -1;
-	}
-	rptr = os_rd(GP_REG(0x806));
 	if (rptr >= GP_RING_DW) {
 		g->dead = 1;
 		return -2;
 	}
-	/* one job never goes over the end of the ring: the rest is skipped */
 	room = (rptr + GP_RING_DW - w - 1) % GP_RING_DW;
 	if (w + need > GP_RING_DW - 1) {
 		uint32_t rest = GP_RING_DW - w;
@@ -224,16 +213,15 @@ int gp_submit(struct gp *g, const struct gp_ib *ibs, uint32_t count, uint32_t *s
 	} else if (room < need) {
 		return 1;
 	}
+	*at = w;
+	return 0;
+}
 
-	ring[w++] = pkt7(0x65, 1); ring[w++] = 0x101;
-	ring[w++] = pkt7(0x46, 1); ring[w++] = 0x31;	/* forget what the caches know */
-	ring[w++] = pkt7(0x65, 1); ring[w++] = 0x00D;
-	for (uint32_t i = 0; i < count; i++) {
-		ring[w++] = pkt7(0x3F, 3);
-		ring[w++] = (uint32_t)ibs[i].iova;
-		ring[w++] = 0;
-		ring[w++] = ibs[i].dwords;
-	}
+/* The end of every job: write everything back, then the number */
+static void finish(struct gp *g, uint32_t w, uint32_t *seq)
+{
+	volatile uint32_t *ring = os_pool(GP_RING);
+
 	ring[w++] = pkt7(0x65, 1); ring[w++] = 0x00E;
 	ring[w++] = pkt7(0x46, 1); ring[w++] = 24;
 	ring[w++] = pkt7(0x46, 1); ring[w++] = 25;
@@ -248,6 +236,111 @@ int gp_submit(struct gp *g, const struct gp_ib *ibs, uint32_t count, uint32_t *s
 	g->wptr = w;
 	os_wr(GP_REG(0x807), w);
 	os_dsb();
+}
+
+/* What Mesa's Turnip writes at the start of a command list for this GPU: without it a copy depends on what ran before */
+static const uint32_t setup[][2] = {
+	{ 0x9804, 0xF }, { 0x9805, 0 }, { 0xA0F8, 0 }, { 0xB600, 0 }, { 0x8600, 0 }, { 0xAE03, 0 }, { 0xAE00, 0 }, { 0xBE04, 0 }, { 0x9600, 0 },
+	{ 0x0E12, 0x10000000 }, { 0x8E01, 1 }, { 0x8E04, 0x04100000 }, { 0xAE04, 0 }, { 0xAE0F, 0x3F }, { 0xB605, 0x44 }, { 0xBE00, 0x80 }, { 0xBE01, 0 },
+	{ 0xAB20, 0 }, { 0xB182, 0 }, { 0xBB11, 0 }, { 0xA9A8, 0 }, { 0xAB00, 5 }, { 0x8E07, 0x01000001 },
+};
+#define COPY_WORDS 200u
+#define COPY_WIDE  4096u	/* pixels */
+
+static uint32_t reg(volatile uint32_t *ring, uint32_t w, uint32_t r, const uint32_t *v, uint32_t n)
+{
+	ring[w++] = 0x40000000u | n | odd(n) << 7 | r << 8 | odd(r) << 27;
+	for (uint32_t i = 0; i < n; i++)
+		ring[w++] = v[i];
+	return w;
+}
+
+/* The 2D engine: both sides are one plain picture, 4 bytes per pixel */
+static uint32_t blit(volatile uint32_t *ring, uint32_t w, uint32_t to, uint32_t from, uint32_t width, uint32_t height)
+{
+	const uint32_t pitch = COPY_WIDE * 4 / 64;
+	const uint32_t where[] = { 0, (width - 1) | (height - 1) << 16 }, part[] = { 0, (width - 1) << 8, 0, (height - 1) << 8 };
+	const uint32_t src[] = { 0x00500030, width | height << 15, from, 0, pitch << 9 }, dst[] = { 0x30, to, 0, pitch }, none[] = { 0, 0, 0 };
+
+	w = reg(ring, w, 0x8405, where, 2);
+	w = reg(ring, w, 0x8401, part, 4);
+	w = reg(ring, w, 0xB4C0, src, 5);
+	w = reg(ring, w, 0xB4CA, none, 3);
+	w = reg(ring, w, 0x8C17, dst, 4);
+	w = reg(ring, w, 0x8C20, none, 3);
+	ring[w++] = pkt7(0x2C, 1); ring[w++] = 3;
+	return w;
+}
+
+/* Copies a block. Both addresses must be multiples of 64 */
+int gp_copy(struct gp *g, uint32_t to, uint32_t from, uint32_t dwords, uint32_t *seq)
+{
+	static const uint32_t start[][2] = { { 0x8C01, 0 }, { 0x8C00, 0x00F03000 }, { 0x8400, 0x00F03000 }, { 0xACC0, 0x0000F180 } };
+	volatile uint32_t *ring = os_pool(GP_RING);
+	uint32_t w = 0, rows = dwords / COPY_WIDE, rest = dwords % COPY_WIDE, all = 0xFFFFF;
+	int e;
+
+	if (g->dead)
+		return -2;
+	if (!dwords || rows > 16384 || ((to | from) & 63) || to < GP_VA_START || from < GP_VA_START || to + 4ull * dwords > GP_VA_END || from + 4ull * dwords > GP_VA_END)
+		return -1;
+	e = room_for(g, COPY_WORDS, &w);
+	if (e)
+		return e;
+	ring[w++] = pkt7(0x65, 1); ring[w++] = 0x101;
+	ring[w++] = pkt7(0x46, 1); ring[w++] = 0x31;
+	ring[w++] = pkt7(0x65, 1); ring[w++] = 0x00D;
+	w = reg(ring, w, 0xBB08, &all, 1);
+	ring[w++] = pkt7(0x26, 0);
+	for (uint32_t i = 0; i < sizeof setup / sizeof *setup; i++)
+		w = reg(ring, w, setup[i][0], &setup[i][1], 1);
+	ring[w++] = pkt7(0x43, 3); ring[w++] = 0x00040000; ring[w++] = 0; ring[w++] = 0;	/* nothing left from the job before */
+	for (uint32_t i = 0; i < sizeof start / sizeof *start; i++)
+		w = reg(ring, w, start[i][0], &start[i][1], 1);
+	if (rows)
+		w = blit(ring, w, to, from, COPY_WIDE, rows);
+	if (rows && rest)
+		ring[w++] = pkt7(0x26, 0);
+	if (rest)
+		w = blit(ring, w, to + 4 * rows * COPY_WIDE, from + 4 * rows * COPY_WIDE, rest, 1);
+	for (uint32_t ev = 0x1D; ev >= 0x1C; ev--) {	/* out of the colour cache */
+		ring[w++] = pkt7(0x46, 4); ring[w++] = ev; ring[w++] = GP_FENCE + 0x80; ring[w++] = 0; ring[w++] = 0;
+	}
+	ring[w++] = pkt7(0x26, 0);
+	finish(g, w, seq);
+	return 0;
+}
+
+int gp_submit(struct gp *g, const struct gp_ib *ibs, uint32_t count, uint32_t *seq)
+{
+	volatile uint32_t *ring = os_pool(GP_RING);
+	uint32_t need = 32 + 4 * count, w = 0;
+	int e;
+
+	if (g->dead)
+		return -2;
+	if (!count || count > GP_MAX_IBS)
+		return -1;
+	for (uint32_t i = 0; i < count; i++) {
+		uint64_t end = ibs[i].iova + 4ull * ibs[i].dwords;
+
+		if (!ibs[i].dwords || ibs[i].dwords > 0xFFFFF || (ibs[i].iova & 3) || ibs[i].iova < GP_VA_START || ibs[i].iova >= GP_VA_END || end > GP_VA_END)
+			return -1;
+	}
+	e = room_for(g, need, &w);
+	if (e)
+		return e;
+
+	ring[w++] = pkt7(0x65, 1); ring[w++] = 0x101;
+	ring[w++] = pkt7(0x46, 1); ring[w++] = 0x31;	/* forget what the caches know */
+	ring[w++] = pkt7(0x65, 1); ring[w++] = 0x00D;
+	for (uint32_t i = 0; i < count; i++) {
+		ring[w++] = pkt7(0x3F, 3);
+		ring[w++] = (uint32_t)ibs[i].iova;
+		ring[w++] = 0;
+		ring[w++] = ibs[i].dwords;
+	}
+	finish(g, w, seq);
 	return 0;
 }
 

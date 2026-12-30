@@ -47,7 +47,7 @@ Windows itself comes from [Microsoft](https://www.microsoft.com/software-downloa
 | [Buttons](docs/buttons.md) | Work: power is the Windows key, volume changes the volume |
 | [USB hub, keyboard, mouse, sticks](docs/usb.md) | Work, but not while charging |
 | [Internal storage](docs/storage.md) | Works, in slow mode (about 34 MB/s) |
-| [Graphics chip](docs/gpu.md) | Works for programs: Vulkan, OpenGL, Direct3D 11. The desktop has its own [display driver](docs/gpu.md#the-desktop), still drawn by the processor. Not in a release yet |
+| [Graphics chip](docs/gpu.md) | Draws the [Windows desktop](docs/gpu.md#the-desktop), and works for programs: Vulkan, OpenGL, Direct3D 11. Not in a release yet |
 | Brightness, sleep, Bluetooth, headphones, cameras, calls | Not yet, see [Up next](#up-next) |
 
 ## How it starts
@@ -93,7 +93,7 @@ None of this has been started, unless it says so.
 - Bluetooth, for sound and everything else
 
 **Screen**
-- **The desktop on the graphics chip,** in progress. [Step 2 of 4 works](docs/gpu.md#the-desktop)
+- **A faster desktop, and the graphics chip for normal programs.** [Step 3 of 4 works](docs/gpu.md#the-desktop)
 - Brightness
 - Refresh rate above what the UEFI sets
 - Turning the screen off, and sleep. The power button can't do either yet

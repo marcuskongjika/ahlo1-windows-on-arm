@@ -22,3 +22,5 @@ __pycache__/
 GpuFw.h
 *.fw
 graphics/out/
+epiumd_vk.dll
+display_driver/test/*.exe

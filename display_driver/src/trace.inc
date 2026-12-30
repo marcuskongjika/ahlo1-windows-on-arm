@@ -20,6 +20,8 @@ static VOID EpiWddmWriteTrace(_Inout_ EPI_WDDM* W)
             t->PresentColorFill, t->PresentOther, t->PresentNoDma, t->Flips, t->FlipMpo, t->FlipMpo2, t->FlipNoAlloc, t->LastFlipSeg);
     AhloLog("shown: %lu copies, %lu skipped, longest %lu us; blts %lu bad %lu on screen %lu hidden %lu, longest %lu us", t->ScanCopies, t->ScanSkipped, t->ScanMaxUs,
             g_EpiPblt.Runs, g_EpiPblt.RunBad, g_EpiPblt.FbRuns, g_EpiPblt.FbHidden, g_EpiPblt.MaxUs);
+    AhloLog("to the screen: GPU %ld, average %lld us, failed %ld; processor %ld, average %lld us", AhloGpuCopies, AhloGpuTime / (AhloGpuCopies ? AhloGpuCopies : 1),
+            AhloGpuFailed, AhloCpuCopies, AhloCpuTime / (AhloCpuCopies ? AhloCpuCopies : 1));
     AhloLog("surfaces %lu (most %lu), %lu KB, refused %lu; paging %lu, page table changes %lu bad %lu/%lu, errors %lu (0x%lx, 0x%08lx), missed %lu, ambiguous %lu, rejected %lu",
             t->AllocLive, t->AllocMax, t->AllocBytesLive / 1024, t->AllocBadData, t->PagingBuffers, t->PtUpdates, t->PtBad, t->PtPaBad, t->PagingError,
             (ULONG)W->PagingErrorMask, W->PagingFirstStatus, t->PagingVaMiss, W->PagingAmbiguous, W->PagingRejected);

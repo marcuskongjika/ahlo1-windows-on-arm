@@ -17,6 +17,8 @@
 #define IOCTL_AHLOGPU_SUBMIT AHLOGPU_CTL(3) /* in: ahlogpu_submit + IBs, out: ahlogpu_submit */
 #define IOCTL_AHLOGPU_WAIT   AHLOGPU_CTL(4) /* in: ahlogpu_wait; pends, STATUS_IO_TIMEOUT if too late */
 #define IOCTL_AHLOGPU_STATUS AHLOGPU_CTL(5) /* out: ahlogpu_status */
+/* 6 is the log */
+#define IOCTL_AHLOGPU_IMPORT AHLOGPU_CTL(7) /* in/out: ahlogpu_import */
 
 struct ahlogpu_info {
    uint32_t abi_version;
@@ -44,6 +46,18 @@ struct ahlogpu_alloc {
    uint32_t handle;           /* out, small dense integers starting at 1 */
    uint64_t iova;             /* out */
    uint64_t cpu;              /* out, address in the calling process */
+};
+
+/* Memory that the program has already, without cache (write combined). Pages of
+ * the system stay locked until FREE, which waits for the GPU here. The video
+ * memory of the display driver is only looked up. */
+#define AHLOGPU_IMPORT_VIDEO 1u /* must be video memory. Without it: must not */
+struct ahlogpu_import {
+   uint64_t cpu;              /* page aligned */
+   uint64_t size;
+   uint32_t flags;
+   uint32_t handle;           /* out */
+   uint64_t iova;             /* out */
 };
 
 struct ahlogpu_free {

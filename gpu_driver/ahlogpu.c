@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: MPL-2.0
 // Ahlo 1 GPU for programs (Mesa's Turnip): memory, command lists, waiting. Not a display driver, the desktop does not change.
-// Interface: ahlogpu_ioctl.h. Only for administrators, as every program sees the memory of every other one on the GPU.
+// Interface: ahlogpu_ioctl.h. Only for administrators and the window manager, as every program sees the memory of every other one on the GPU.
 #include <ntifs.h>
 #include <wdf.h>
 #include <wdmsec.h>
 #include "gpu.h"
 #include "ahlogpu_ioctl.h"
+#include "ahlogpu_kernel.h"
 
 NTSYSAPI int __cdecl _vsnprintf(char *to, size_t size, const char *format, va_list list);
 
@@ -21,6 +22,8 @@ typedef struct BO {
 	PMDL mdl;
 	PVOID user;
 	uint32_t iova, pages, seq, handle;
+	BOOLEAN import;			/* pages of the program itself, only locked */
+	BOOLEAN video;			/* part of the video memory: nothing to give back */
 } BO;
 
 DRIVER_INITIALIZE DriverEntry;
@@ -41,6 +44,8 @@ static PVOID Table[1024 + 2]; static ULONG Tables;
 static ULONG64 Bytes;
 static CHAR Log[32 * 1024]; static ULONG LogLen;
 static volatile LONG Sleepers;
+static struct ahlogpu_k_video Vid;	/* from the display driver, under the lock */
+static uint32_t VidVa, ScreenVa;	/* where the GPU sees both */
 
 /* ---- for the core ---- */
 uint32_t os_rd(uint32_t o)             { return READ_REGISTER_ULONG((volatile ULONG *)(Gpu + o)); }
@@ -145,12 +150,51 @@ static void Reap(void)
 	}
 }
 
+/* Pages of the program must be unlocked before it ends, so this does not wait for later. Once the memory wall has forgotten them the GPU
+ * cannot reach them, even if it hangs */
+static void DropImport(BO *b)
+{
+	LARGE_INTEGER t;
+	uint64_t start = os_us();
+	BOOLEAN done, gone;
+
+	ExAcquireFastMutex(&Lock);
+	b->seq = G.seq;
+	ExReleaseFastMutex(&Lock);
+	t.QuadPart = -5000;
+	while (!(done = (BOOLEAN)gp_done(b->seq)) && !G.dead && os_us() - start < 2000000)
+		(void)KeDelayExecutionThread(KernelMode, FALSE, &t);
+	ExAcquireFastMutex(&Lock);
+	gp_unmap(&G, b->iova, b->pages);
+	gone = !gp_flush(&G);
+	if (gone && done)
+		gp_va_free(&G, b->iova, b->pages);
+	Bytes -= (ULONG64)b->pages << PAGE_SHIFT;
+	if (!gone)
+		os_log("the memory wall does not forget %u pages\r\n", b->pages);
+	ExReleaseFastMutex(&Lock);
+	if (!gone)
+		return;			/* rather lose it than let the GPU write into memory of somebody else */
+	MmUnlockPages(b->mdl);
+	IoFreeMdl(b->mdl);
+	b->mdl = NULL;
+	FreePages(b);
+}
+
 /* Not under the lock, the handle is already gone */
 static void Drop(BO *b)
 {
 	KAPC_STATE s;
 	BOOLEAN other = b->process != PsGetCurrentProcess();
 
+	if (b->video) {
+		FreePages(b);
+		return;
+	}
+	if (b->import) {
+		DropImport(b);
+		return;
+	}
 	if (b->user) {
 		if (other)
 			KeStackAttachProcess(b->process, &s);
@@ -167,12 +211,270 @@ static void Drop(BO *b)
 	ExReleaseFastMutex(&Lock);
 }
 
+/* ---- the display driver ---- */
+
+static BOOLEAN IdleFor(uint32_t seq, uint32_t us)
+{
+	uint64_t start = os_us();
+	LARGE_INTEGER t;
+
+	t.QuadPart = -5000;
+	while (!gp_done(seq)) {
+		uint64_t now = os_us() - start;
+
+		if (G.dead || now > us)
+			return FALSE;
+		if (now < 60) {
+			YieldProcessor();
+			continue;
+		}
+		ExAcquireFastMutex(&Lock);
+		(void)gp_health(&G);
+		ExReleaseFastMutex(&Lock);
+		(void)KeDelayExecutionThread(KernelMode, FALSE, &t);
+	}
+	return TRUE;
+}
+
+/* Under the lock */
+static uint32_t MapRange(uint64_t phys, uint64_t size)
+{
+	uint32_t pages = (uint32_t)(size >> PAGE_SHIFT), va = gp_va_alloc(&G, pages, 1);
+
+	for (uint32_t i = 0; va && i < pages; i++)
+		if (gp_map(&G, va + (i << PAGE_SHIFT), phys + ((uint64_t)i << PAGE_SHIFT), 0)) {
+			gp_unmap(&G, va, i);
+			if (!gp_flush(&G))
+				gp_va_free(&G, va, pages);
+			va = 0;
+		}
+	os_dsb();
+	return va;
+}
+
+static NTSTATUS Video(const struct ahlogpu_k_video *v)
+{
+	NTSTATUS st = STATUS_SUCCESS;
+	uint32_t seq;
+
+	if ((v->video | v->video_size | v->screen | v->screen_size) & (PAGE_SIZE - 1) || v->video_size > MAX_BYTES / 2 || v->screen_size > MAX_BYTES / 8)
+		return STATUS_INVALID_PARAMETER;
+	ExAcquireFastMutex(&Lock);
+	seq = G.seq;
+	ExReleaseFastMutex(&Lock);
+	(void)IdleFor(seq, 2000000);
+	ExAcquireFastMutex(&Lock);
+	if (Vid.video_size) {
+		gp_unmap(&G, VidVa, (uint32_t)(Vid.video_size >> PAGE_SHIFT));
+		gp_unmap(&G, ScreenVa, (uint32_t)(Vid.screen_size >> PAGE_SHIFT));
+		if (!gp_flush(&G)) {
+			gp_va_free(&G, VidVa, (uint32_t)(Vid.video_size >> PAGE_SHIFT));
+			gp_va_free(&G, ScreenVa, (uint32_t)(Vid.screen_size >> PAGE_SHIFT));
+		}
+		RtlZeroMemory(&Vid, sizeof Vid);
+	}
+	if (v->video_size && v->screen_size) {
+		VidVa = MapRange(v->video, v->video_size);
+		ScreenVa = VidVa ? MapRange(v->screen, v->screen_size) : 0;
+		if (ScreenVa) {
+			Vid = *v;
+		} else {
+			if (VidVa) {
+				gp_unmap(&G, VidVa, (uint32_t)(v->video_size >> PAGE_SHIFT));
+				if (!gp_flush(&G))
+					gp_va_free(&G, VidVa, (uint32_t)(v->video_size >> PAGE_SHIFT));
+			}
+			st = STATUS_INSUFFICIENT_RESOURCES;
+		}
+	}
+	os_log("display driver: %u MB video memory, %u KB screen, result %08x\r\n", (uint32_t)(v->video_size >> 20), (uint32_t)(v->screen_size >> 10), st);
+	ExReleaseFastMutex(&Lock);
+	return st;
+}
+
+static NTSTATUS Show(struct ahlogpu_k_show *r)
+{
+	uint64_t start = os_us();
+	uint32_t seq = 0, faults;
+	int e;
+
+	for (;;) {
+		ExAcquireFastMutex(&Lock);
+		faults = G.faults;
+		if (!Vid.video_size)
+			e = 2;
+		else if (!r->bytes || (r->from | r->bytes) & 3 || r->bytes > Vid.screen_size || r->from > Vid.video_size || r->bytes > Vid.video_size - r->from)
+			e = -1;
+		else
+			e = gp_copy(&G, ScreenVa, VidVa + (uint32_t)r->from, r->bytes / 4, &seq);
+		ExReleaseFastMutex(&Lock);
+		if (e != 1 || os_us() - start > 1000000)
+			break;
+		(void)IdleFor(gp_retired() + 1, 2000);	/* the ring is full */
+	}
+	if (e)
+		return e == 2 ? STATUS_DEVICE_NOT_READY : e == -1 ? STATUS_INVALID_PARAMETER : STATUS_DEVICE_HARDWARE_ERROR;
+	if (!IdleFor(seq, 1000000))
+		return STATUS_IO_TIMEOUT;
+	ExAcquireFastMutex(&Lock);
+	(void)gp_health(&G);
+	e = G.faults != faults;
+	ExReleaseFastMutex(&Lock);
+	r->us = (uint32_t)(os_us() - start);
+	return e ? STATUS_ACCESS_VIOLATION : STATUS_SUCCESS;
+}
+
+/* 1: all pages are one piece of the video memory, 0: none is, -1: neither. Only looks, so that Windows can still move the picture */
+static int Where(uint64_t cpu, uint32_t pages, uint64_t *offset)
+{
+	uint32_t in = 0;
+
+	*offset = 0;
+	for (uint32_t i = 0; i < pages; i++) {
+		uint64_t pa;
+
+		__try {
+			ProbeForRead((PVOID)(ULONG_PTR)(cpu + ((uint64_t)i << PAGE_SHIFT)), 4, 4);
+			(void)*(volatile ULONG *)(ULONG_PTR)(cpu + ((uint64_t)i << PAGE_SHIFT));
+		} __except (EXCEPTION_EXECUTE_HANDLER) {
+			return -1;
+		}
+		pa = (uint64_t)MmGetPhysicalAddress((PVOID)(ULONG_PTR)(cpu + ((uint64_t)i << PAGE_SHIFT))).QuadPart;
+		if (pa < Vid.video || pa - Vid.video >= Vid.video_size)
+			continue;
+		if (!in++)
+			*offset = pa - Vid.video - ((uint64_t)i << PAGE_SHIFT);
+		else if (pa - Vid.video != *offset + ((uint64_t)i << PAGE_SHIFT))
+			return -1;
+	}
+	return !in ? 0 : in == pages ? 1 : -1;
+}
+
+/* Handle and GPU address for the pages of b. Fails: nothing has changed */
+static NTSTATUS Enter(BO *b, uint32_t align, int ro)
+{
+	NTSTATUS st = STATUS_INSUFFICIENT_RESOURCES;
+	ULONG64 size = (ULONG64)b->pages << PAGE_SHIFT;
+	PPFN_NUMBER pfn = b->video ? NULL : MmGetMdlPfnArray(b->mdl);
+	uint32_t h = 0;
+
+	if (b->video)
+		size = 0;
+	ExAcquireFastMutex(&Lock);
+	Reap();
+	if (G.dead) {
+		st = STATUS_DEVICE_HARDWARE_ERROR;
+	} else if (Bytes + size <= MAX_BYTES) {
+		for (uint32_t i = 0; i < MAX_BO - 1 && !h; i++) {
+			uint32_t t = 1 + (BoHint - 1 + i) % (MAX_BO - 1);
+
+			if (!Bo[t])
+				h = t;
+		}
+	}
+	if (h && b->video) {
+		b->handle = h;
+		Bo[h] = b;
+		BoHint = h;
+		st = STATUS_SUCCESS;
+	} else if (h && (b->iova = gp_va_alloc(&G, b->pages, align)) != 0) {
+		uint32_t i;
+
+		for (i = 0; i < b->pages; i++)
+			if (gp_map(&G, b->iova + (i << PAGE_SHIFT), (uint64_t)pfn[i] << PAGE_SHIFT, ro))
+				break;
+		os_dsb();
+		if (i == b->pages) {
+			b->handle = h;
+			Bo[h] = b;
+			BoHint = h;
+			Bytes += size;
+			st = STATUS_SUCCESS;
+		} else {
+			gp_unmap(&G, b->iova, i);
+			if (!gp_flush(&G))
+				gp_va_free(&G, b->iova, b->pages);
+		}
+	}
+	ExReleaseFastMutex(&Lock);
+	return st;
+}
+
+static NTSTATUS Import(WDFFILEOBJECT file, struct ahlogpu_import *r)
+{
+	ULONG64 size = (r->size + PAGE_SIZE - 1) & ~(ULONG64)(PAGE_SIZE - 1);
+	NTSTATUS st = STATUS_SUCCESS;
+	PPFN_NUMBER pfn;
+	uint64_t offset;
+	int where;
+	BO *b;
+
+	if (!r->size || r->size > MAX_BYTES / 4 || !r->cpu || (r->cpu & (PAGE_SIZE - 1)) || r->flags & ~AHLOGPU_IMPORT_VIDEO)
+		return STATUS_INVALID_PARAMETER;
+	/* Locked pages of the video memory stop the display driver for good */
+	if (!Vid.video_size)
+		return STATUS_DEVICE_NOT_READY;
+	where = Where(r->cpu, (uint32_t)(size >> PAGE_SHIFT), &offset);
+	if (where != (r->flags & AHLOGPU_IMPORT_VIDEO ? 1 : 0))
+		return STATUS_NOT_SUPPORTED;
+	b = ExAllocatePool2(POOL_FLAG_NON_PAGED, sizeof *b, TAG);
+	if (!b)
+		return STATUS_INSUFFICIENT_RESOURCES;
+	b->import = !where;
+	b->video = (BOOLEAN)where;
+	b->pages = (uint32_t)(size >> PAGE_SHIFT);
+	b->file = file;
+	b->process = PsGetCurrentProcess();
+	ObReferenceObject(b->process);
+	if (where) {
+		b->iova = VidVa + (uint32_t)offset;
+		st = Enter(b, 1, 0);
+		if (!NT_SUCCESS(st)) {
+			FreePages(b);
+			return st;
+		}
+		r->handle = b->handle;
+		r->iova = b->iova;
+		return st;
+	}
+	b->mdl = IoAllocateMdl((PVOID)(ULONG_PTR)r->cpu, (ULONG)size, FALSE, FALSE, NULL);
+	if (!b->mdl) {
+		FreePages(b);
+		return STATUS_INSUFFICIENT_RESOURCES;
+	}
+	__try {
+		MmProbeAndLockPages(b->mdl, UserMode, IoModifyAccess);
+	} __except (EXCEPTION_EXECUTE_HANDLER) {
+		st = GetExceptionCode();
+	}
+	if (NT_SUCCESS(st)) {
+		pfn = MmGetMdlPfnArray(b->mdl);
+		for (uint32_t i = 0; i < b->pages; i++)
+			if ((uint64_t)pfn[i] >> (36 - PAGE_SHIFT))
+				st = STATUS_NOT_SUPPORTED;
+		if (NT_SUCCESS(st)) {
+			KeFlushIoBuffers(b->mdl, FALSE, TRUE);
+			st = Enter(b, 1, 0);
+		}
+		if (!NT_SUCCESS(st))
+			MmUnlockPages(b->mdl);
+	}
+	if (!NT_SUCCESS(st)) {
+		IoFreeMdl(b->mdl);
+		b->mdl = NULL;
+		FreePages(b);
+		return st;
+	}
+	r->handle = b->handle;
+	r->iova = b->iova;
+	return st;
+}
+
 static NTSTATUS Alloc(WDFFILEOBJECT file, struct ahlogpu_alloc *r)
 {
 	PHYSICAL_ADDRESS lo = { 0 }, hi, skip = { 0 };
 	ULONG64 size = (r->size + PAGE_SIZE - 1) & ~(ULONG64)(PAGE_SIZE - 1);
-	uint32_t align, h;
-	PPFN_NUMBER pfn;
+	uint32_t align;
 	NTSTATUS st = STATUS_INSUFFICIENT_RESOURCES;
 	BO *b;
 
@@ -203,46 +505,13 @@ static NTSTATUS Alloc(WDFFILEOBJECT file, struct ahlogpu_alloc *r)
 		return st;
 	}
 
-	pfn = MmGetMdlPfnArray(b->mdl);
-	ExAcquireFastMutex(&Lock);
-	Reap();
-	h = 0;
-	if (G.dead) {
-		st = STATUS_DEVICE_HARDWARE_ERROR;
-	} else if (Bytes + size <= MAX_BYTES) {
-		for (uint32_t i = 0; i < MAX_BO - 1 && !h; i++) {
-			uint32_t t = 1 + (BoHint - 1 + i) % (MAX_BO - 1);
-
-			if (!Bo[t])
-				h = t;
-		}
-	}
-	if (h && (b->iova = gp_va_alloc(&G, b->pages, align)) != 0) {
-		uint32_t i;
-
-		for (i = 0; i < b->pages; i++)
-			if (gp_map(&G, b->iova + (i << PAGE_SHIFT), (uint64_t)pfn[i] << PAGE_SHIFT, (r->flags & AHLOGPU_BO_GPU_RO) != 0))
-				break;
-		os_dsb();
-		if (i == b->pages) {
-			b->handle = h;
-			Bo[h] = b;
-			BoHint = h;
-			Bytes += size;
-			st = STATUS_SUCCESS;
-		} else {
-			gp_unmap(&G, b->iova, i);
-			if (!gp_flush(&G))
-				gp_va_free(&G, b->iova, b->pages);
-		}
-	}
-	ExReleaseFastMutex(&Lock);
+	st = Enter(b, align, (r->flags & AHLOGPU_BO_GPU_RO) != 0);
 	if (!NT_SUCCESS(st)) {
 		MmUnmapLockedPages(b->user, b->mdl);
 		FreePages(b);
 		return st;
 	}
-	r->handle = h;
+	r->handle = b->handle;
 	r->iova = b->iova;
 	r->cpu = (uint64_t)(ULONG_PTR)b->user;
 	return st;
@@ -268,12 +537,17 @@ static NTSTATUS Free(WDFFILEOBJECT file, uint32_t h)
 
 VOID FileCleanup(WDFFILEOBJECT file)
 {
+	BOOLEAN used = FALSE;
+
 	if (!Bo)
 		return;
 	for (uint32_t h = 1; h < MAX_BO; h++)
-		if (Bo[h] && Bo[h]->file == file)
+		if (Bo[h] && Bo[h]->file == file) {
 			(void)Free(file, h);
-	LogSave();
+			used = TRUE;
+		}
+	if (used)
+		LogSave();
 }
 
 /* ---- work ---- */
@@ -374,6 +648,20 @@ VOID Call(WDFDEVICE dev, WDFREQUEST req)
 	NTSTATUS st = STATUS_INVALID_DEVICE_REQUEST;
 
 	UNREFERENCED_PARAMETER(dev);
+	if (s->MajorFunction == IRP_MJ_INTERNAL_DEVICE_CONTROL && irp->RequestorMode == KernelMode && KeGetCurrentIrql() == PASSIVE_LEVEL) {
+		in = s->Parameters.DeviceIoControl.InputBufferLength;
+		code = s->Parameters.DeviceIoControl.IoControlCode;
+		if (!Up)
+			st = STATUS_DEVICE_NOT_READY;
+		else if (code == IOCTL_AHLOGPU_K_VIDEO && in == sizeof(struct ahlogpu_k_video))
+			st = Video(buf);
+		else if (code == IOCTL_AHLOGPU_K_SHOW && in == sizeof(struct ahlogpu_k_show) && s->Parameters.DeviceIoControl.OutputBufferLength >= in)
+			st = Show(buf), done = in;
+		if (code == IOCTL_AHLOGPU_K_VIDEO)
+			LogSave();
+		WdfRequestCompleteWithInformation(req, st, NT_SUCCESS(st) ? done : 0);
+		return;
+	}
 	if (s->MajorFunction != IRP_MJ_DEVICE_CONTROL) {
 		WdfRequestComplete(req, st);
 		return;
@@ -402,6 +690,11 @@ VOID Call(WDFDEVICE dev, WDFREQUEST req)
 		if (in < sizeof(struct ahlogpu_alloc) || out < sizeof(struct ahlogpu_alloc)) { st = STATUS_BUFFER_TOO_SMALL; break; }
 		st = Alloc(file, buf);
 		done = NT_SUCCESS(st) ? sizeof(struct ahlogpu_alloc) : 0;
+		break;
+	case IOCTL_AHLOGPU_IMPORT:
+		if (in < sizeof(struct ahlogpu_import) || out < sizeof(struct ahlogpu_import)) { st = STATUS_BUFFER_TOO_SMALL; break; }
+		st = Import(file, buf);
+		done = NT_SUCCESS(st) ? sizeof(struct ahlogpu_import) : 0;
 		break;
 	case IOCTL_AHLOGPU_FREE:
 		if (in < sizeof(struct ahlogpu_free)) { st = STATUS_BUFFER_TOO_SMALL; break; }
@@ -532,6 +825,8 @@ VOID Cleanup(WDFOBJECT dev)
 NTSTATUS DeviceAdd(WDFDRIVER drv, PWDFDEVICE_INIT init)
 {
 	DECLARE_CONST_UNICODE_STRING(name, L"\\Device\\AhloGpu");
+	/* SYSTEM, administrators, and the group of all window managers */
+	DECLARE_CONST_UNICODE_STRING(who, L"D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GA;;;S-1-5-90-0)");
 	DECLARE_CONST_UNICODE_STRING(link, L"\\DosDevices\\Global\\AhloGpu");
 	WDF_PNPPOWER_EVENT_CALLBACKS pnp;
 	WDF_FILEOBJECT_CONFIG f;
@@ -551,8 +846,13 @@ NTSTATUS DeviceAdd(WDFDRIVER drv, PWDFDEVICE_INIT init)
 	WdfDeviceInitSetIoInCallerContextCallback(init, Call);
 	WdfDeviceInitSetDeviceType(init, 0x8613);
 	st = WdfDeviceInitAssignName(init, &name);
-	if (NT_SUCCESS(st))
-		st = WdfDeviceInitAssignSDDLString(init, &SDDL_DEVOBJ_SYS_ALL_ADM_ALL);
+	if (NT_SUCCESS(st)) {
+		st = WdfDeviceInitAssignSDDLString(init, &who);
+		if (!NT_SUCCESS(st)) {
+			os_log("not open for the window manager: %08x\r\n", st);
+			st = WdfDeviceInitAssignSDDLString(init, &SDDL_DEVOBJ_SYS_ALL_ADM_ALL);
+		}
+	}
 	if (!NT_SUCCESS(st))
 		return st;
 	WDF_OBJECT_ATTRIBUTES_INIT(&a);

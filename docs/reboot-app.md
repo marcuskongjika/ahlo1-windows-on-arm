@@ -38,7 +38,7 @@ The same UEFI that worked with `fastboot boot` had no USB when the app started i
 The source is in [`reboot_app/`](../reboot_app/). It needs the Android SDK and a JDK, but no Gradle.
 
 1. Put the UEFI image in `assets/uefi.img`. It has to be a boot image with header version 1. Up to test37 it also had the phone's `dtbo_a` as its recovery DTBO. The win1 image was packed without it by mistake, and started fine anyway. Since app 1.5 it is back in.
-2. Put its SHA-256 in `HASH` in `Main.java`. The app refuses any other image.
+2. Put its SHA-256 in `HASH` in `Main.java`. The app refuses any other image. Version 1.6 is the one with the [GPU](gpu.md) image. That image contains Qualcomm's GPU firmware, so it isn't on the releases page, and an image you build has a different hash.
 3. Run `build.sh`. It makes its own signing key the first time.
 
 The part that writes is [`win.sh`](../reboot_app/assets/win.sh). [`test.sh`](../reboot_app/test/test.sh) runs it on copies of the partitions, not on a phone.

@@ -5,7 +5,7 @@ Signature="$Windows NT$"
 Class=Display
 ClassGuid={4d36e968-e325-11ce-bfc1-08002be10318}
 Provider=%Ahlo%
-DriverVer=12/30/2026,2.0.0.1
+DriverVer=12/30/2026,2.0.0.2
 CatalogFile=ahlodisp.cat
 PnpLockdown=1
 

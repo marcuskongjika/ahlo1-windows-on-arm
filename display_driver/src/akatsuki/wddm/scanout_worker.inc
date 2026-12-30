@@ -78,13 +78,20 @@ static VOID EpiWddmScanout(_Inout_ EPI_WDDM* W)
                     gpuDone = EpiW4aScanout(W, (ULONG)address, width, height, pitch,
                                             dst, m->DispInfo.Width, m->DispInfo.Height, m->DispInfo.Pitch);
                 }
+                if (!gpuDone && apSrc == NULL && pitch == m->DispInfo.Pitch && width == m->DispInfo.Width && height == m->DispInfo.Height)
+                {
+                    gpuDone = AhloGpuShow((ULONG64)W->VidMemPa.QuadPart, W->VidMemSize, (ULONG64)address, (ULONG64)m->DispInfo.PhysicAddress.QuadPart, pitch * height);
+                }
                 if (!gpuDone)
                 {
+                    const ULONG64 start = AhloMicroseconds();
                     const PUCHAR src = (apSrc != NULL) ? apSrc : W->VidMem + address;
                     for (ULONG y = 0; y < rows; ++y)
                     {
                         RtlCopyMemory(dst + (SIZE_T)y * m->DispInfo.Pitch, src + (SIZE_T)y * pitch, rowBytes);
                     }
+                    InterlockedIncrement(&AhloCpuCopies);
+                    InterlockedAdd64(&AhloCpuTime, (LONG64)(AhloMicroseconds() - start));
                 }
                 if (W->W4b.Active && W->W4b.CurrentPa != W->W4b.BootFbPa)
                 {
@@ -195,6 +202,10 @@ static VOID EpiWddmWorker(_In_ PVOID Context)
         KeClearEvent(&W->WorkerIdle);
         KeReleaseSpinLock(&W->QueueLock,irql);
         W->T.WorkerLoops++;
+        if (const CURRENT_BDD_MODE* m = W->Bdd->EpiModeMut(0))
+        {
+            if (m->DispInfo.Pitch != 0) { AhloGpuMeet((ULONG64)W->VidMemPa.QuadPart, W->VidMemSize, (ULONG64)m->DispInfo.PhysicAddress.QuadPart, m->DispInfo.Pitch * m->DispInfo.Height); }
+        }
         W->T.WorkerPhase = 1;
         EpiWddmRunQueue(W);
         W->T.WorkerPhase = 2;

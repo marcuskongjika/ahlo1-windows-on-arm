@@ -43,10 +43,10 @@ index 8cb4b3b..1c64e3e 100644
  
 diff --git a/src/freedreno/vulkan/ahlogpu_ioctl.h b/src/freedreno/vulkan/ahlogpu_ioctl.h
 new file mode 100644
-index 0000000..7f3537e
+index 0000000..b0c6ec9
 --- /dev/null
 +++ b/src/freedreno/vulkan/ahlogpu_ioctl.h
-@@ -0,0 +1,76 @@
+@@ -0,0 +1,90 @@
 +/* SPDX-License-Identifier: MIT
 + *
 + * Private interface between a user mode Adreno driver and the small Windows
@@ -66,6 +66,8 @@ index 0000000..7f3537e
 +#define IOCTL_AHLOGPU_SUBMIT AHLOGPU_CTL(3) /* in: ahlogpu_submit + IBs, out: ahlogpu_submit */
 +#define IOCTL_AHLOGPU_WAIT   AHLOGPU_CTL(4) /* in: ahlogpu_wait; pends, STATUS_IO_TIMEOUT if too late */
 +#define IOCTL_AHLOGPU_STATUS AHLOGPU_CTL(5) /* out: ahlogpu_status */
++/* 6 is the log */
++#define IOCTL_AHLOGPU_IMPORT AHLOGPU_CTL(7) /* in/out: ahlogpu_import */
 +
 +struct ahlogpu_info {
 +   uint32_t abi_version;
@@ -93,6 +95,18 @@ index 0000000..7f3537e
 +   uint32_t handle;           /* out, small dense integers starting at 1 */
 +   uint64_t iova;             /* out */
 +   uint64_t cpu;              /* out, address in the calling process */
++};
++
++/* Memory that the program has already, without cache (write combined). Pages of
++ * the system stay locked until FREE, which waits for the GPU here. The video
++ * memory of the display driver is only looked up. */
++#define AHLOGPU_IMPORT_VIDEO 1u /* must be video memory. Without it: must not */
++struct ahlogpu_import {
++   uint64_t cpu;              /* page aligned */
++   uint64_t size;
++   uint32_t flags;
++   uint32_t handle;           /* out */
++   uint64_t iova;             /* out */
 +};
 +
 +struct ahlogpu_free {
@@ -246,7 +260,7 @@ index 584583e..03cbede 100644
     free(ctx);
  }
 diff --git a/src/freedreno/vulkan/tu_device.cc b/src/freedreno/vulkan/tu_device.cc
-index f113cd5..fd62e62 100644
+index f113cd5..d16e4d9 100644
 --- a/src/freedreno/vulkan/tu_device.cc
 +++ b/src/freedreno/vulkan/tu_device.cc
 @@ -22,6 +22,7 @@
@@ -340,6 +354,28 @@ index f113cd5..fd62e62 100644
     instance->vk.physical_devices.enumerate = tu_enumerate_devices;
     instance->vk.physical_devices.destroy = tu_destroy_physical_device;
  
+@@ -3834,6 +3860,21 @@ tu_AllocateMemory(VkDevice _device,
+ 
+    const uint64_t alignment = mem->vk.alignment;
+ 
++#ifdef _WIN32
++   const struct tu_import_win_memory *win_import = NULL;
++   for (const VkBaseInStructure *ext = (const VkBaseInStructure *) pAllocateInfo->pNext;
++        ext; ext = ext->pNext) {
++      if ((VkStructureType) ext->sType == TU_STRUCTURE_TYPE_IMPORT_WIN_MEMORY)
++         win_import = (const struct tu_import_win_memory *) ext;
++   }
++   if (win_import) {
++      result = win_import->size >= pAllocateInfo->allocationSize
++                  ? tu_win_bo_import(device, &mem->vk.base, &mem->bo,
++                                     win_import->cpu, win_import->size,
++                                     win_import->flags)
++                  : vk_error(device, VK_ERROR_INVALID_EXTERNAL_HANDLE);
++   } else
++#endif
+    if (fd_info && fd_info->handleType) {
+       assert(fd_info->handleType ==
+                 VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT ||
 diff --git a/src/freedreno/vulkan/tu_knl.cc b/src/freedreno/vulkan/tu_knl.cc
 index e2b0a14..e8a9851 100644
 --- a/src/freedreno/vulkan/tu_knl.cc
@@ -383,12 +419,39 @@ index e2b0a14..e8a9851 100644
     return result;
  }
 +#endif /* !_WIN32 */
+diff --git a/src/freedreno/vulkan/tu_knl.h b/src/freedreno/vulkan/tu_knl.h
+index 99049cb..b959013 100644
+--- a/src/freedreno/vulkan/tu_knl.h
++++ b/src/freedreno/vulkan/tu_knl.h
+@@ -233,6 +233,22 @@ tu_bo_init_new(struct tu_device *dev, struct vk_object_base *base,
+       flags, NULL, name);
+ }
+ 
++#ifdef _WIN32
++/* Private: memory without cache that the program has already, page aligned. */
++#define TU_STRUCTURE_TYPE_IMPORT_WIN_MEMORY ((VkStructureType) 1000613001)
++struct tu_import_win_memory {
++   VkStructureType sType;
++   const void *pNext;
++   void *cpu;
++   uint64_t size;
++   uint32_t flags; /* AHLOGPU_IMPORT_* */
++};
++VkResult
++tu_win_bo_import(struct tu_device *dev, struct vk_object_base *base,
++                 struct tu_bo **out_bo, void *cpu, uint64_t size,
++                 uint32_t flags);
++#endif
++
+ VkResult
+ tu_bo_init_dmabuf(struct tu_device *dev,
+                   struct tu_bo **bo,
 diff --git a/src/freedreno/vulkan/tu_knl_win.cc b/src/freedreno/vulkan/tu_knl_win.cc
 new file mode 100644
-index 0000000..b2c24b0
+index 0000000..b29fdc9
 --- /dev/null
 +++ b/src/freedreno/vulkan/tu_knl_win.cc
-@@ -0,0 +1,601 @@
+@@ -0,0 +1,648 @@
 +/*
 + * SPDX-License-Identifier: MIT
 + *
@@ -455,6 +518,18 @@ index 0000000..b2c24b0
 +      return true;
 +   }
 +   case IOCTL_AHLOGPU_SUBMIT:
++      if (const char *name = getenv("AHLOGPU_NULL_DUMP")) {
++         auto r = static_cast<const struct ahlogpu_submit *>(in);
++         auto ibs = reinterpret_cast<const struct ahlogpu_ib *>(r + 1);
++         if (FILE *f = fopen(name, "ab")) {
++            for (uint32_t i = 0; i < r->ib_count; i++) {
++               uint32_t head[2] = { ~0u, ibs[i].size_dwords };
++               fwrite(head, 4, 2, f);
++               fwrite(reinterpret_cast<void *>(static_cast<uintptr_t>(ibs[i].iova)), 4, ibs[i].size_dwords, f);
++            }
++            fclose(f);
++         }
++      }
 +      static_cast<struct ahlogpu_submit *>(out)->seqno = p_atomic_inc_return(&null_seqno);
 +      return true;
 +   case IOCTL_AHLOGPU_STATUS:
@@ -557,6 +632,41 @@ index 0000000..b2c24b0
 +      TU_RMV(resource_name, dev, bo, name);
 +   }
 +
++   return VK_SUCCESS;
++}
++
++VkResult
++tu_win_bo_import(struct tu_device *dev, struct vk_object_base *base,
++                 struct tu_bo **out_bo, void *cpu, uint64_t size,
++                 uint32_t flags)
++{
++   struct ahlogpu_import req = {
++      .cpu = (uintptr_t) cpu,
++      .size = size,
++      .flags = flags,
++   };
++
++   if (win_null ||
++       !win_ioctl(IOCTL_AHLOGPU_IMPORT, &req, sizeof(req), &req, sizeof(req)))
++      return vk_error(dev, VK_ERROR_INVALID_EXTERNAL_HANDLE);
++
++   struct tu_bo *bo = tu_device_lookup_bo(dev, req.handle);
++   assert(bo && bo->gem_handle == 0);
++
++   *bo = (struct tu_bo) {
++      .gem_handle = req.handle,
++      .size = size,
++      .iova = req.iova,
++      .map = cpu,
++      .name = tu_debug_bos_add(dev, size, "import"),
++      .refcnt = 1,
++      .never_unmap = true,
++      .base = base,
++   };
++
++   tu_dump_bo_init(dev, bo);
++   *out_bo = bo;
++   TU_RMV(bo_allocate, dev, bo);
 +   return VK_SUCCESS;
 +}
 +
