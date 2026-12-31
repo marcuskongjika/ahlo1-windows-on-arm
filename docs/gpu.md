@@ -146,13 +146,15 @@ Before, drawing kept four to five of the eight cores busy. In a test with 12 win
 What it took:
 
 - **Never lock pages of the display driver's video memory.** Windows moves that memory around and waits forever for locked pages. DWM hung in the kernel and the phone could not even shut down. Now the display driver tells the GPU driver where its memory is, and nothing gets locked.
+- **The GPU has to follow when Windows moves a picture.** After a normal start the desktop flickered black: Windows had moved one of the three screen buffers, and the GPU kept drawing into the old place. The driver now checks the place before every job. In both starts since then one buffer moved, and the flicker is gone.
 - **`CP_MEMCPY` hangs this GPU.** The copy to the screen uses the 2D engine instead, with the same commands as Turnip. The GPU does that copy now, about 12 ms each, and that should get faster.
 - **Only screen surfaces belong in the 64 MB of video memory.** Everything else is in normal memory.
+- **Windows updates can trip the safety check.** An update screen is almost black, so the start counts as a bad one and the next start uses the display-only driver.
 - **A changed driver needs a higher `DriverVer`.** With the same number Windows keeps using the old file.
 
 **If the GPU test at the start fails,** DWM draws with the processor as before.
 
-Not done yet: an installer, and normal programs. Direct3D programs still draw with the processor unless they are on the list below. A start with the GPU desktop switched on from the beginning hasn't been checked yet either.
+Not done yet: an installer, and normal programs. Direct3D programs still draw with the processor unless they are on the list below.
 
 ### Trying it
 

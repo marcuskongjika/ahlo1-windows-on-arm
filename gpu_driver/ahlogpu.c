@@ -24,7 +24,12 @@ typedef struct BO {
 	uint32_t iova, pages, seq, handle;
 	BOOLEAN import;			/* pages of the program itself, only locked */
 	BOOLEAN video;			/* part of the video memory: nothing to give back */
+	uint64_t cpu;			/* video: the address in the program, it stays the same */
+	uint32_t place;			/* video: page in the video memory. Windows may move it at any time */
 } BO;
+#define NOWHERE (~0u)			/* the GPU sees the spare page instead */
+#define UNMAPPED (~1u)			/* the GPU sees nothing */
+#define SCREENS 32u
 
 DRIVER_INITIALIZE DriverEntry;
 EVT_WDF_DRIVER_DEVICE_ADD DeviceAdd;
@@ -46,6 +51,9 @@ static CHAR Log[32 * 1024]; static ULONG LogLen;
 static volatile LONG Sleepers;
 static struct ahlogpu_k_video Vid;	/* from the display driver, under the lock */
 static uint32_t VidVa, ScreenVa;	/* where the GPU sees both */
+static BO *Screen[SCREENS];		/* everything in the video memory */
+static uint64_t Nowhere;		/* a page for pictures that are not in the video memory at the moment */
+static uint32_t Moves, Lost;
 
 /* ---- for the core ---- */
 uint32_t os_rd(uint32_t o)             { return READ_REGISTER_ULONG((volatile ULONG *)(Gpu + o)); }
@@ -145,7 +153,8 @@ static void Reap(void)
 	while ((b = gone) != NULL) {
 		gone = b->next;
 		gp_va_free(&G, b->iova, b->pages);
-		Bytes -= (ULONG64)b->pages << PAGE_SHIFT;
+		if (!b->video)
+			Bytes -= (ULONG64)b->pages << PAGE_SHIFT;
 		FreePages(b);
 	}
 }
@@ -187,10 +196,6 @@ static void Drop(BO *b)
 	KAPC_STATE s;
 	BOOLEAN other = b->process != PsGetCurrentProcess();
 
-	if (b->video) {
-		FreePages(b);
-		return;
-	}
 	if (b->import) {
 		DropImport(b);
 		return;
@@ -267,6 +272,14 @@ static NTSTATUS Video(const struct ahlogpu_k_video *v)
 	if (Vid.video_size) {
 		gp_unmap(&G, VidVa, (uint32_t)(Vid.video_size >> PAGE_SHIFT));
 		gp_unmap(&G, ScreenVa, (uint32_t)(Vid.screen_size >> PAGE_SHIFT));
+		for (uint32_t i = 0; i < SCREENS; i++)
+			if (Screen[i]) {
+				gp_unmap(&G, Screen[i]->iova, Screen[i]->pages);
+				Screen[i]->place = UNMAPPED;
+			}
+		for (BO *b = Late; b; b = b->next)
+			if (b->video)
+				gp_unmap(&G, b->iova, b->pages);
 		if (!gp_flush(&G)) {
 			gp_va_free(&G, VidVa, (uint32_t)(Vid.video_size >> PAGE_SHIFT));
 			gp_va_free(&G, ScreenVa, (uint32_t)(Vid.screen_size >> PAGE_SHIFT));
@@ -356,7 +369,7 @@ static NTSTATUS Enter(BO *b, uint32_t align, int ro)
 	NTSTATUS st = STATUS_INSUFFICIENT_RESOURCES;
 	ULONG64 size = (ULONG64)b->pages << PAGE_SHIFT;
 	PPFN_NUMBER pfn = b->video ? NULL : MmGetMdlPfnArray(b->mdl);
-	uint32_t h = 0;
+	uint32_t h = 0, slot = 0;
 
 	if (b->video)
 		size = 0;
@@ -372,16 +385,17 @@ static NTSTATUS Enter(BO *b, uint32_t align, int ro)
 				h = t;
 		}
 	}
-	if (h && b->video) {
-		b->handle = h;
-		Bo[h] = b;
-		BoHint = h;
-		st = STATUS_SUCCESS;
-	} else if (h && (b->iova = gp_va_alloc(&G, b->pages, align)) != 0) {
+	if (b->video) {
+		while (slot < SCREENS && Screen[slot])
+			slot++;
+		if (slot == SCREENS || !Vid.video_size)
+			h = 0;
+	}
+	if (h && (b->iova = gp_va_alloc(&G, b->pages, align)) != 0) {
 		uint32_t i;
 
 		for (i = 0; i < b->pages; i++)
-			if (gp_map(&G, b->iova + (i << PAGE_SHIFT), (uint64_t)pfn[i] << PAGE_SHIFT, ro))
+			if (gp_map(&G, b->iova + (i << PAGE_SHIFT), pfn ? (uint64_t)pfn[i] << PAGE_SHIFT : Vid.video + ((uint64_t)(b->place + i) << PAGE_SHIFT), ro))
 				break;
 		os_dsb();
 		if (i == b->pages) {
@@ -389,6 +403,8 @@ static NTSTATUS Enter(BO *b, uint32_t align, int ro)
 			Bo[h] = b;
 			BoHint = h;
 			Bytes += size;
+			if (b->video)
+				Screen[slot] = b;
 			st = STATUS_SUCCESS;
 		} else {
 			gp_unmap(&G, b->iova, i);
@@ -427,7 +443,8 @@ static NTSTATUS Import(WDFFILEOBJECT file, struct ahlogpu_import *r)
 	b->process = PsGetCurrentProcess();
 	ObReferenceObject(b->process);
 	if (where) {
-		b->iova = VidVa + (uint32_t)offset;
+		b->cpu = r->cpu;
+		b->place = (uint32_t)(offset >> PAGE_SHIFT);
 		st = Enter(b, 1, 0);
 		if (!NT_SUCCESS(st)) {
 			FreePages(b);
@@ -525,6 +542,9 @@ static NTSTATUS Free(WDFFILEOBJECT file, uint32_t h)
 	if (h && h < MAX_BO && Bo[h] && Bo[h]->file == file) {
 		b = Bo[h];
 		Bo[h] = NULL;
+		for (uint32_t i = 0; b->video && i < SCREENS; i++)
+			if (Screen[i] == b)
+				Screen[i] = NULL;
 		if (h < BoHint)
 			BoHint = h;
 	}
@@ -560,7 +580,66 @@ static void Nap(void)
 	(void)KeDelayExecutionThread(UserMode, FALSE, &t);
 }
 
-static NTSTATUS Submit(const struct ahlogpu_submit *r, ULONG inlen, uint32_t *seq)
+/* Is this page of the program still at this page of the video memory? */
+static BOOLEAN StillAt(uint64_t cpu, uint32_t page, uint32_t place)
+{
+	uint64_t offset;
+
+	return Where(cpu + ((uint64_t)page << PAGE_SHIFT), 1, &offset) == 1 && offset >> PAGE_SHIFT == (uint64_t)place + page;
+}
+
+/* Windows moves pictures inside the video memory, or out of it, and only changes the address translation of the processor. Before every
+ * job this does the same for the GPU. Without it the GPU draws into the old place and the screen shows whatever is in the new one.
+ * Runs in the program, so its addresses are valid here. Not under the lock */
+static NTSTATUS Follow(WDFFILEOBJECT file)
+{
+	struct { BO *b; uint64_t cpu; uint32_t pages, place, handle; } s[SCREENS];
+	uint32_t n = 0, seq;
+
+	ExAcquireFastMutex(&Lock);
+	for (uint32_t i = 0; i < SCREENS; i++)
+		if (Screen[i] && Screen[i]->file == file) {
+			s[n].b = Screen[i];
+			s[n].cpu = Screen[i]->cpu;
+			s[n].pages = Screen[i]->pages;
+			s[n].place = Screen[i]->place;
+			s[n++].handle = Screen[i]->handle;
+		}
+	seq = G.seq;
+	ExReleaseFastMutex(&Lock);
+	for (uint32_t i = 0; i < n; i++) {
+		uint32_t place = NOWHERE;
+		uint64_t offset;
+
+		if (s[i].place < UNMAPPED && StillAt(s[i].cpu, 0, s[i].place) && StillAt(s[i].cpu, s[i].pages - 1, s[i].place))
+			continue;
+		if (Where(s[i].cpu, s[i].pages, &offset) == 1)
+			place = (uint32_t)(offset >> PAGE_SHIFT);
+		if (place == s[i].place)
+			continue;
+		if (!IdleFor(seq, 2000000))
+			return STATUS_DEVICE_HARDWARE_ERROR;
+		ExAcquireFastMutex(&Lock);
+		/* the handle may be gone or belong to something else by now */
+		if (Bo[s[i].handle] == s[i].b && s[i].b->video && s[i].b->file == file && s[i].b->cpu == s[i].cpu && s[i].b->pages == s[i].pages) {
+			BO *b = s[i].b;
+			int e = place == NOWHERE || !Vid.video_size ? gp_move(&G, b->iova, b->pages, Nowhere, 0) : gp_move(&G, b->iova, b->pages, Vid.video + ((uint64_t)place << PAGE_SHIFT), PAGE_SIZE);
+
+			if (place == NOWHERE)
+				Lost++;
+			else
+				Moves++;
+			if (Moves + Lost <= 60 || e)
+				os_log("%u ms: picture %u, %u pages, page %d -> %d, result %d (moved %u, not there %u)\r\n", (uint32_t)(os_us() / 1000), b->handle, b->pages,
+					(int)b->place, (int)place, e, Moves, Lost);
+			b->place = e ? UNMAPPED : place;
+		}
+		ExReleaseFastMutex(&Lock);
+	}
+	return STATUS_SUCCESS;
+}
+
+static NTSTATUS Submit(WDFFILEOBJECT file, const struct ahlogpu_submit *r, ULONG inlen, uint32_t *seq)
 {
 	const struct ahlogpu_ib *in = (const struct ahlogpu_ib *)(r + 1);
 	uint32_t at = 0, count = r->ib_count;
@@ -569,6 +648,8 @@ static NTSTATUS Submit(const struct ahlogpu_submit *r, ULONG inlen, uint32_t *se
 	C_ASSERT(sizeof(struct ahlogpu_ib) == sizeof(struct gp_ib));
 	if (!count || count > 65536 || inlen < sizeof *r + (ULONG64)count * sizeof *in)
 		return STATUS_INVALID_PARAMETER;
+	if (!NT_SUCCESS(Follow(file)))
+		return STATUS_DEVICE_HARDWARE_ERROR;
 	while (at < count) {
 		uint32_t n = min(count - at, GP_MAX_IBS);
 
@@ -704,7 +785,7 @@ VOID Call(WDFDEVICE dev, WDFREQUEST req)
 		uint32_t seq = 0;
 
 		if (in < sizeof(struct ahlogpu_submit) || out < sizeof(struct ahlogpu_submit)) { st = STATUS_BUFFER_TOO_SMALL; break; }
-		st = Submit(buf, in, &seq);
+		st = Submit(file, buf, in, &seq);
 		if (NT_SUCCESS(st)) {
 			((struct ahlogpu_submit *)buf)->seqno = seq;
 			done = sizeof(struct ahlogpu_submit);
@@ -784,6 +865,8 @@ NTSTATUS Prepare(WDFDEVICE dev, WDFCMRESLIST raw, WDFCMRESLIST res)
 		sorry = gp_take(&G);
 	}
 	os_log("%s%s\r\n", sorry ? "NOT STARTED: " : "THE GPU IS READY", sorry ? sorry : "");
+	if (!sorry && !os_table(&Nowhere))
+		sorry = "no memory for the spare page";
 	Up = sorry == NULL;
 	LogSave();
 	return Up ? STATUS_SUCCESS : STATUS_NO_SUCH_DEVICE;
@@ -820,6 +903,7 @@ VOID Cleanup(WDFOBJECT dev)
 	if (Bo) ExFreePoolWithTag(Bo, TAG);
 	Gpu = Gcc = Pool = NULL;
 	Bo = NULL;
+	RtlZeroMemory(&Vid, sizeof Vid);
 }
 
 NTSTATUS DeviceAdd(WDFDRIVER drv, PWDFDEVICE_INIT init)

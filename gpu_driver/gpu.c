@@ -188,6 +188,23 @@ void gp_unmap(struct gp *g, uint32_t iova, uint32_t pages)
 			put64(&g->l3[iova >> 21][iova >> 12 & 511], 0);
 }
 
+/* step 0: every page is the same one. Fails: nothing is behind the address any more */
+int gp_move(struct gp *g, uint32_t iova, uint32_t pages, uint64_t phys, uint32_t step)
+{
+	int e;
+
+	gp_unmap(g, iova, pages);
+	e = gp_flush(g);
+	for (uint32_t i = 0; !e && i < pages; i++)
+		if (gp_map(g, iova + (i << 12), phys + (uint64_t)i * step, 0)) {
+			gp_unmap(g, iova, i);
+			e = gp_flush(g);
+			return e ? e : -1;
+		}
+	os_dsb();
+	return e;
+}
+
 /* ---- commands ---- */
 
 /* Room for a job of so many words. One job never goes over the end of the ring: the rest is skipped. 0: w is where it starts */

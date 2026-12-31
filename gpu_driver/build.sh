@@ -10,7 +10,7 @@ O=$(mktemp -d); trap 'rm -rf "$O"' EXIT
 for f in gpu ahlogpu; do
   clang --driver-mode=cl --target=aarch64-pc-windows-msvc -c /nologo /W3 /WX /O2 /Oi- -fno-builtin /GS- /Zp8 /kernel /GR- /X \
     -D_ARM64_ -D_WIN64 -DWINNT=1 -D_WIN32_WINNT=0x0A00 -DWINVER=0x0A00 -DNTDDI_VERSION=0x0A00000C \
-    -DKMDF_VERSION_MAJOR=1 -DKMDF_VERSION_MINOR=33 -DNDEBUG '-DGPU_BUILD="5"' \
+    -DKMDF_VERSION_MAJOR=1 -DKMDF_VERSION_MINOR=33 -DNDEBUG '-DGPU_BUILD="6"' \
     -Wno-everything -Wframe-larger-than=2500 -Wuninitialized -Wreturn-type -Wint-conversion -Wformat \
     -Werror=implicit-function-declaration -Werror=incompatible-pointer-types \
     -imsvc "$WDK/Include/$V/km" -imsvc "$WDK/Include/$V/shared" -imsvc "$SDK/Include/$V/shared" -imsvc "$WDK/Include/wdf/kmdf/1.33" \
